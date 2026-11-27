@@ -1,0 +1,284 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "ADS-B Live",
+        "description": "Adds your own ADS-B receiver, readsb or tar1090 on your network, with sensors for its health such as messages per second and range. To see the aircraft on a map, add an aircraft feed separately from the integration page.",
+        "data": {
+          "name": "Name",
+          "url": "Address",
+          "language": "Language",
+          "altitude_unit": "Altitude unit"
+        },
+        "data_description": {
+          "name": "The receiver's name. The sensors are named after the receiver.",
+          "url": "The address of tar1090, or of readsb's own web server.",
+          "language": "Language in which the feed's information, such as an aircraft's details, is shown on the map.",
+          "altitude_unit": "Altitudes in metres and vertical rates in m/s, or feet and ft/min."
+        }
+      },
+      "reconfigure": {
+        "title": "ADS-B Live",
+        "data": {
+          "url": "Address",
+          "language": "Language",
+          "altitude_unit": "Altitude unit"
+        },
+        "data_description": {
+          "url": "The address of tar1090, or of readsb's own web server.",
+          "language": "Language in which the feed's information, such as an aircraft's details, is shown on the map.",
+          "altitude_unit": "Altitudes in metres and vertical rates in m/s, or feet and ft/min."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "The receiver couldn't be reached at the given address. Check that the path data/receiver.json can be opened under it.",
+      "name_required": "The name can't be empty."
+    },
+    "abort": {
+      "already_configured": "This receiver is already set up.",
+      "reconfigure_successful": "Settings saved.",
+      "already_in_progress": "This receiver is already being set up."
+    }
+  },
+  "config_subentries": {
+    "feed": {
+      "entry_type": "Aircraft feed",
+      "initiate_flow": {
+        "user": "Add aircraft feed",
+        "reconfigure": "Change aircraft feed"
+      },
+      "step": {
+        "user": {
+          "title": "Aircraft feed",
+          "description": "Choose the area whose aircraft are added to the feed's sensor. An aircraft is in the feed while its position is less than a minute old.",
+          "data": {
+            "name": "Name",
+            "area": "Area",
+            "adsb_fi": "Add aircraft from adsb.fi",
+            "refresh_seconds": "Update interval",
+            "trail_minutes": "Trail length",
+            "color_by_altitude": "Colour by altitude",
+            "overhead_radius_km": "Aircraft overhead, radius",
+            "overhead_altitude": "Aircraft overhead, maximum altitude"
+          },
+          "data_description": {
+            "name": "The feed's name. Its sensors and event entity are named after the feed.",
+            "adsb_fi": "Aircraft your receiver doesn't hear, from adsb.fi's community network. The data fetched is for personal, non-commercial use only. With it, the area's radius can be at most 461 km.",
+            "trail_minutes": "Each aircraft's trail on the map shows its route over the set number of minutes. 0 leaves trails out.",
+            "color_by_altitude": "Each aircraft and its trail in the colour of its altitude, on the scale tar1090 uses, with a legend on the map.",
+            "overhead_radius_km": "An aircraft this near the area's centre and low enough fires the overhead event. 0 means the event is off.",
+            "overhead_altitude": "The altitude an aircraft must be below to fire the overhead event. The unit is the same as the receiver's."
+          }
+        },
+        "reconfigure": {
+          "title": "Aircraft feed",
+          "description": "Choose the area whose aircraft are added to the feed's sensor. An aircraft is in the feed while its position is less than a minute old.",
+          "data": {
+            "name": "Name",
+            "area": "Area",
+            "adsb_fi": "Add aircraft from adsb.fi",
+            "refresh_seconds": "Update interval",
+            "trail_minutes": "Trail length",
+            "color_by_altitude": "Colour by altitude",
+            "overhead_radius_km": "Aircraft overhead, radius",
+            "overhead_altitude": "Aircraft overhead, maximum altitude"
+          },
+          "data_description": {
+            "name": "The feed's name. Its sensors and event entity are named after the feed.",
+            "adsb_fi": "Aircraft your receiver doesn't hear, from adsb.fi's community network. The data fetched is for personal, non-commercial use only. With it, the area's radius can be at most 461 km.",
+            "trail_minutes": "Each aircraft's trail on the map shows its route over the set number of minutes. 0 leaves trails out.",
+            "color_by_altitude": "Each aircraft and its trail in the colour of its altitude, on the scale tar1090 uses, with a legend on the map.",
+            "overhead_radius_km": "An aircraft this near the area's centre and low enough fires the overhead event. 0 means the event is off.",
+            "overhead_altitude": "The altitude an aircraft must be below to fire the overhead event. The unit is the same as the receiver's."
+          }
+        }
+      },
+      "error": {
+        "name_required": "The name can't be empty.",
+        "area_radius": "Drag the circle's edge on the map to set a radius.",
+        "adsb_fi_radius": "With adsb.fi, the area's radius can be at most 461 km. Make the circle smaller."
+      },
+      "abort": {
+        "reconfigure_successful": "Feed saved."
+      }
+    },
+    "feeder": {
+      "entry_type": "Feeder",
+      "initiate_flow": {
+        "user": "Add feeder",
+        "reconfigure": "Edit feeder"
+      },
+      "step": {
+        "user": {
+          "title": "Feeder",
+          "description": "Choose the service your receiver feeds.",
+          "menu_options": {
+            "flightradar24": "Flightradar24",
+            "flightaware": "FlightAware",
+            "adsb_fi": "adsb.fi",
+            "adsb_lol": "adsb.lol"
+          }
+        },
+        "flightradar24": {
+          "title": "Flightradar24",
+          "description": "fr24feed's status is read from its own web server, from the file {file} it serves.",
+          "data": {
+            "url": "Address"
+          },
+          "data_description": {
+            "url": "The address of fr24feed's web page, usually on port 8754."
+          }
+        },
+        "flightaware": {
+          "title": "FlightAware",
+          "description": "piaware's status is read from {file}.",
+          "data": {
+            "url": "Address"
+          },
+          "data_description": {
+            "url": "The address of the web server that has {file}."
+          }
+        },
+        "adsb_fi": {
+          "title": "adsb.fi",
+          "description": "adsb.fi tells which feeds it receives from the same IP address your Home Assistant's request comes from. The status is read every 2 minutes."
+        },
+        "adsb_lol": {
+          "title": "adsb.lol",
+          "description": "adsb.lol tells which feeds it receives from the same IP address your Home Assistant's request comes from. The status is read every 5 minutes."
+        },
+        "reconfigure": {
+          "title": "{name}",
+          "description": "The status is read from the file {file} under this address.",
+          "data": {
+            "url": "Address"
+          }
+        }
+      },
+      "error": {
+        "feeder_unreachable": "The feeder's status couldn't be read. Check the address, and that the feeder is running.",
+        "service_unreachable": "The service couldn't be reached. Try again later."
+      },
+      "abort": {
+        "all_feeders_added": "Every feeder the integration knows has already been added.",
+        "no_settings": "{name} has no settings to change.",
+        "reconfigure_successful": "Feeder saved."
+      }
+    }
+  },
+  "selector": {
+    "language": {
+      "options": {
+        "fi": "Suomi",
+        "en": "English"
+      }
+    },
+    "altitude_unit": {
+      "options": {
+        "m": "Metres",
+        "ft": "Feet"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "aircraft_tracked": {
+        "name": "Aircraft tracked"
+      },
+      "aircraft_with_position": {
+        "name": "Aircraft with a position"
+      },
+      "messages_per_second": {
+        "name": "Messages per second"
+      },
+      "positions_per_minute": {
+        "name": "Positions per minute"
+      },
+      "max_range": {
+        "name": "Longest range"
+      },
+      "signal": {
+        "name": "Signal"
+      },
+      "noise": {
+        "name": "Noise"
+      },
+      "nearest_aircraft": {
+        "name": "Nearest aircraft"
+      },
+      "reported_aircraft": {
+        "name": "Aircraft reported",
+        "unit_of_measurement": "aircraft"
+      },
+      "mlat_peers": {
+        "name": "MLAT peers",
+        "unit_of_measurement": "peers"
+      },
+      "mlat_status": {
+        "name": "MLAT",
+        "state": {
+          "synchronized": "Synchronised",
+          "not_synchronized": "Not synchronised",
+          "off": "Off"
+        }
+      }
+    },
+    "binary_sensor": {
+      "feeder_connection": {
+        "name": "Connection"
+      }
+    },
+    "event": {
+      "aircraft_events": {
+        "name": "Aircraft events",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "emergency": "Emergency squawk",
+              "military": "Military aircraft",
+              "overhead": "Overhead"
+            }
+          }
+        }
+      }
+    }
+  },
+  "services": {
+    "get_aircraft_details": {
+      "name": "Get aircraft details",
+      "description": "Returns an aircraft's route and photo as map feed detail rows. The map card calls this when an aircraft is opened.",
+      "fields": {
+        "feed": {
+          "name": "Feed",
+          "description": "The feed's ID, which the feed gives in each aircraft's detail action."
+        },
+        "hex": {
+          "name": "Address",
+          "description": "The aircraft's ICAO address, such as 4ca8e1."
+        }
+      }
+    },
+    "get_receiver_aircraft": {
+      "name": "Get the receiver's aircraft",
+      "description": "Returns the aircraft the receiver itself has heard in the last minute, with a position or without, and the unit of their altitudes. adsb-receiver-card calls this while its list of aircraft is open.",
+      "fields": {
+        "device": {
+          "name": "Receiver",
+          "description": "The receiver's device."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "unknown_feed": {
+      "message": "No ADS-B Live feed with this ID is set up and running."
+    },
+    "unknown_receiver": {
+      "message": "No ADS-B Live receiver with this device is set up and running."
+    },
+    "receiver_aircraft_failed": {
+      "message": "The receiver's aircraft couldn't be read ({error})."
+    }
+  }
+}

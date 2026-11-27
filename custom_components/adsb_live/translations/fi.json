@@ -1,0 +1,284 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "ADS-B Live",
+        "description": "Lisää oman ADS-B-vastaanottimesi, eli verkossasi olevan readsb:n tai tar1090:n, ja sen kuntoa seuraavat anturit, kuten viestit sekunnissa ja kantaman. Nähdäksesi ilma-alukset kartalle, lisää ilma-alussyöte erikseen integraation sivulta.",
+        "data": {
+          "name": "Nimi",
+          "url": "Osoite",
+          "language": "Kieli",
+          "altitude_unit": "Korkeuden yksikkö"
+        },
+        "data_description": {
+          "name": "Vastaanottimen nimi. Anturit nimetään vastaanottimen mukaan.",
+          "url": "tar1090:n tai readsb:n oman verkkopalvelimen osoite.",
+          "language": "Kieli, jolla syötteen tiedot, kuten ilma-aluksen yksityiskohdat, näytetään kartalla.",
+          "altitude_unit": "Korkeudet metreinä ja pystynopeudet m/s, tai jalkoina ja ft/min."
+        }
+      },
+      "reconfigure": {
+        "title": "ADS-B Live",
+        "data": {
+          "url": "Osoite",
+          "language": "Kieli",
+          "altitude_unit": "Korkeuden yksikkö"
+        },
+        "data_description": {
+          "url": "tar1090:n tai readsb:n oman verkkopalvelimen osoite.",
+          "language": "Kieli, jolla syötteen tiedot, kuten ilma-aluksen yksityiskohdat, näytetään kartalla.",
+          "altitude_unit": "Korkeudet metreinä ja pystynopeudet m/s, tai jalkoina ja ft/min."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Vastaanotinta ei tavoitettu annetusta osoitteesta. Tarkista, että osoitteen takaa on avattavissa polku data/receiver.json.",
+      "name_required": "Nimi ei voi olla tyhjä."
+    },
+    "abort": {
+      "already_configured": "Tämä vastaanotin on jo asetettu.",
+      "reconfigure_successful": "Asetukset tallennettu.",
+      "already_in_progress": "Tämän vastaanottimen asetus on jo kesken."
+    }
+  },
+  "config_subentries": {
+    "feed": {
+      "entry_type": "Ilma-alussyöte",
+      "initiate_flow": {
+        "user": "Lisää ilma-alussyöte",
+        "reconfigure": "Muuta ilma-alussyötettä"
+      },
+      "step": {
+        "user": {
+          "title": "Ilma-alussyöte",
+          "description": "Valitse alue, jonka sisällä olevat ilma-alukset lisätään syötteen anturiin. Ilma-alus on syötteessä, kun sen sijainti on alle minuutin vanha.",
+          "data": {
+            "name": "Nimi",
+            "area": "Alue",
+            "adsb_fi": "Lisää ilma-alukset adsb.fi:stä",
+            "refresh_seconds": "Päivitysväli",
+            "trail_minutes": "Vanan pituus",
+            "color_by_altitude": "Väritä korkeuden mukaan",
+            "overhead_radius_km": "Ilma-alus yläpuolella, säde",
+            "overhead_altitude": "Ilma-alus yläpuolella, maksimilentokorkeus"
+          },
+          "data_description": {
+            "name": "Syötteen nimi. Sen anturit ja tapahtumat nimetään syötteen mukaan.",
+            "adsb_fi": "Ilma-alukset, joita vastaanottimesi ei kuule, adsb.fi:n yhteisöverkosta. Haettavat tiedot ovat vain henkilökohtaiseen, ei-kaupalliseen käyttöön. Sen kanssa alueen säde voi olla enintään 461 km.",
+            "trail_minutes": "Kunkin ilma-aluksen vana kartalla näyttää lentoreitin asetettujen minuuttien aikana. 0 jättää vanat pois.",
+            "color_by_altitude": "Jokainen ilma-alus vanoineen korkeuden mukaisella värillä, samalla asteikolla kuin tar1090:ssä, ja selite kartalla.",
+            "overhead_radius_km": "Näin lähellä alueen keskipistettä, riittävän matalalla lentävä ilma-alus laukaisee yläpuolella-tapahtuman. 0 tarkoittaa että tapahtuma ei ole käytössä.",
+            "overhead_altitude": "Korkeus, jonka alapuolella ilma-aluksen pitää lentää, jotta se voi laukaista yläpuolella-tapahtuman. Käytettävä yksikkö on sama kuin vastaanottimella."
+          }
+        },
+        "reconfigure": {
+          "title": "Ilma-alussyöte",
+          "description": "Valitse alue, jonka sisällä olevat ilma-alukset lisätään syötteen anturiin. Ilma-alus on syötteessä, kun sen sijainti on alle minuutin vanha.",
+          "data": {
+            "name": "Nimi",
+            "area": "Alue",
+            "adsb_fi": "Lisää ilma-alukset adsb.fi:stä",
+            "refresh_seconds": "Päivitysväli",
+            "trail_minutes": "Vanan pituus",
+            "color_by_altitude": "Väritä korkeuden mukaan",
+            "overhead_radius_km": "Ilma-alus yläpuolella, säde",
+            "overhead_altitude": "Ilma-alus yläpuolella, maksimilentokorkeus"
+          },
+          "data_description": {
+            "name": "Syötteen nimi. Sen anturit ja tapahtumat nimetään syötteen mukaan.",
+            "adsb_fi": "Ilma-alukset, joita vastaanottimesi ei kuule, adsb.fi:n yhteisöverkosta. Haettavat tiedot ovat vain henkilökohtaiseen, ei-kaupalliseen käyttöön. Sen kanssa alueen säde voi olla enintään 461 km.",
+            "trail_minutes": "Kunkin ilma-aluksen vana kartalla näyttää lentoreitin asetettujen minuuttien aikana. 0 jättää vanat pois.",
+            "color_by_altitude": "Jokainen ilma-alus vanoineen korkeuden mukaisella värillä, samalla asteikolla kuin tar1090:ssä, ja selite kartalla.",
+            "overhead_radius_km": "Näin lähellä alueen keskipistettä, riittävän matalalla lentävä ilma-alus laukaisee yläpuolella-tapahtuman. 0 tarkoittaa että tapahtuma ei ole käytössä.",
+            "overhead_altitude": "Korkeus, jonka alapuolella ilma-aluksen pitää lentää, jotta se voi laukaista yläpuolella-tapahtuman. Käytettävä yksikkö on sama kuin vastaanottimella."
+          }
+        }
+      },
+      "error": {
+        "name_required": "Nimi ei voi olla tyhjä.",
+        "area_radius": "Aseta säde vetämällä ympyrän reunaa kartalla.",
+        "adsb_fi_radius": "adsb.fi:n kanssa alueen säde voi olla enintään 461 km. Pienennä ympyrää."
+      },
+      "abort": {
+        "reconfigure_successful": "Syöte tallennettu."
+      }
+    },
+    "feeder": {
+      "entry_type": "Syöttäjä",
+      "initiate_flow": {
+        "user": "Lisää syöttäjä",
+        "reconfigure": "Muokkaa syöttäjää"
+      },
+      "step": {
+        "user": {
+          "title": "Syöttäjä",
+          "description": "Valitse palvelu, jolle vastaanottimesi syöttää tietoja.",
+          "menu_options": {
+            "flightradar24": "Flightradar24",
+            "flightaware": "FlightAware",
+            "adsb_fi": "adsb.fi",
+            "adsb_lol": "adsb.lol"
+          }
+        },
+        "flightradar24": {
+          "title": "Flightradar24",
+          "description": "fr24feedin tila luetaan sen omalta verkkopalvelimelta, sen tarjoamasta tiedostosta {file}.",
+          "data": {
+            "url": "Osoite"
+          },
+          "data_description": {
+            "url": "fr24feedin verkkosivun osoite, yleensä portissa 8754."
+          }
+        },
+        "flightaware": {
+          "title": "FlightAware",
+          "description": "piawaren tila luetaan tiedostosta {file}.",
+          "data": {
+            "url": "Osoite"
+          },
+          "data_description": {
+            "url": "Sen verkkopalvelimen osoite, jolta {file} löytyy."
+          }
+        },
+        "adsb_fi": {
+          "title": "adsb.fi",
+          "description": "adsb.fi kertoo mitkä syötteet se saa samasta IP-osoitteesta, josta Home Assistantisi pyyntö tulee. Tila luetaan 2 minuutin välein."
+        },
+        "adsb_lol": {
+          "title": "adsb.lol",
+          "description": "adsb.lol kertoo mitkä syötteet se saa samasta IP-osoitteesta, josta Home Assistantisi pyyntö tulee. Tila luetaan 5 minuutin välein."
+        },
+        "reconfigure": {
+          "title": "{name}",
+          "description": "Tila luetaan tämän osoitteen alta löytyvästä tiedostosta {file}.",
+          "data": {
+            "url": "Osoite"
+          }
+        }
+      },
+      "error": {
+        "feeder_unreachable": "Syöttäjän tilaa ei voitu lukea. Tarkista osoite ja että syöttäjä on käynnissä.",
+        "service_unreachable": "Palveluun ei saatu yhteyttä. Yritä myöhemmin uudelleen."
+      },
+      "abort": {
+        "all_feeders_added": "Kaikki integraation tuntemat syöttäjät on jo lisätty.",
+        "no_settings": "Syöttäjällä {name} ei ole muutettavia asetuksia.",
+        "reconfigure_successful": "Syöttäjä tallennettu."
+      }
+    }
+  },
+  "selector": {
+    "language": {
+      "options": {
+        "fi": "Suomi",
+        "en": "English"
+      }
+    },
+    "altitude_unit": {
+      "options": {
+        "m": "Metrit",
+        "ft": "Jalat"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "aircraft_tracked": {
+        "name": "Seurattuja ilma-aluksia"
+      },
+      "aircraft_with_position": {
+        "name": "Sijainnillisia ilma-aluksia"
+      },
+      "messages_per_second": {
+        "name": "Viestejä sekunnissa"
+      },
+      "positions_per_minute": {
+        "name": "Sijainteja minuutissa"
+      },
+      "max_range": {
+        "name": "Pisin kantama"
+      },
+      "signal": {
+        "name": "Signaali"
+      },
+      "noise": {
+        "name": "Kohina"
+      },
+      "nearest_aircraft": {
+        "name": "Lähin ilma-alus"
+      },
+      "reported_aircraft": {
+        "name": "Raportoidut ilma-alukset",
+        "unit_of_measurement": "ilma-alusta"
+      },
+      "mlat_peers": {
+        "name": "MLAT-vertaiset",
+        "unit_of_measurement": "vertaista"
+      },
+      "mlat_status": {
+        "name": "MLAT",
+        "state": {
+          "synchronized": "Synkronoitu",
+          "not_synchronized": "Ei synkronoitu",
+          "off": "Ei käytössä"
+        }
+      }
+    },
+    "binary_sensor": {
+      "feeder_connection": {
+        "name": "Yhteys"
+      }
+    },
+    "event": {
+      "aircraft_events": {
+        "name": "Ilma-alustapahtumat",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "emergency": "Hätäkoodi",
+              "military": "Sotilasilma-alus",
+              "overhead": "Yläpuolella"
+            }
+          }
+        }
+      }
+    }
+  },
+  "services": {
+    "get_aircraft_details": {
+      "name": "Hae ilma-aluksen tiedot",
+      "description": "Palauttaa ilma-aluksen reitin ja kuvan karttasyötteen tietoriveinä. Karttakortti kutsuu tätä, kun ilma-alus avataan.",
+      "fields": {
+        "feed": {
+          "name": "Syöte",
+          "description": "Syötteen tunniste, jonka syöte antaa jokaisen ilma-aluksen tietotoiminnossa."
+        },
+        "hex": {
+          "name": "Osoite",
+          "description": "Ilma-aluksen ICAO-osoite, esimerkiksi 4ca8e1."
+        }
+      }
+    },
+    "get_receiver_aircraft": {
+      "name": "Hae vastaanottimen ilma-alukset",
+      "description": "Palauttaa ilma-alukset, jotka vastaanotin itse on kuullut viimeisen minuutin aikana, sijainnin kanssa tai ilman, ja niiden korkeuksien yksikön. adsb-receiver-card kutsuu tätä, kun sen ilma-alusten lista on auki.",
+      "fields": {
+        "device": {
+          "name": "Vastaanotin",
+          "description": "Vastaanottimen laite."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "unknown_feed": {
+      "message": "Tällä tunnisteella ei ole toiminnassa olevaa ADS-B Live -syötettä."
+    },
+    "unknown_receiver": {
+      "message": "Tällä laitteella ei ole toiminnassa olevaa ADS-B Live -vastaanotinta."
+    },
+    "receiver_aircraft_failed": {
+      "message": "Vastaanottimen ilma-aluksia ei saatu luettua ({error})."
+    }
+  }
+}
