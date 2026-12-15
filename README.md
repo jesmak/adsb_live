@@ -258,10 +258,10 @@ An answer is kept for 5 seconds, so dashboards open side by side read the receiv
 ## Receiver card
 
 <p>
-<img src="https://raw.githubusercontent.com/jesmak/adsb_live/main/docs/images/receiver-full-light.png#gh-light-mode-only" width="400" alt="A receiver hearing 412.6 messages a second, tracking 9 aircraft, 7 of them with a position, with a range of 214 km, a curve of the last day that dips at night, its signal well above the noise, and the nine aircraft heard on the first of two tabs, each with its callsign, type, ground speed, how long ago it was heard, altitude and signal">
-<img src="https://raw.githubusercontent.com/jesmak/adsb_live/main/docs/images/receiver-full-dark.png#gh-dark-mode-only" width="400" alt="A receiver hearing 412.6 messages a second, tracking 9 aircraft, 7 of them with a position, with a range of 214 km, a curve of the last day that dips at night, its signal well above the noise, and the nine aircraft heard on the first of two tabs, each with its callsign, type, ground speed, how long ago it was heard, altitude and signal">
-<img src="https://raw.githubusercontent.com/jesmak/adsb_live/main/docs/images/receiver-compact-light.png#gh-light-mode-only" width="400" alt="The same receiver on one row, receiving, with 9 aircraft tracked, 7 with a position, 412.6 messages a second and a small curve of the last day">
-<img src="https://raw.githubusercontent.com/jesmak/adsb_live/main/docs/images/receiver-compact-dark.png#gh-dark-mode-only" width="400" alt="The same receiver on one row, receiving, with 9 aircraft tracked, 7 with a position, 412.6 messages a second and a small curve of the last day">
+<img src="https://raw.githubusercontent.com/jesmak/adsb_live/main/docs/images/receiver-full-light.png#gh-light-mode-only" width="400" alt="A receiver hearing 412.6 messages a second, tracking 9 aircraft, 7 of them with a position, with a range of 214 km, a curve of the last day that dips at night, its signal well above the noise, and the aircraft heard on the first of two tabs, each on a row with its callsign, type, altitude and signal">
+<img src="https://raw.githubusercontent.com/jesmak/adsb_live/main/docs/images/receiver-full-dark.png#gh-dark-mode-only" width="400" alt="A receiver hearing 412.6 messages a second, tracking 9 aircraft, 7 of them with a position, with a range of 214 km, a curve of the last day that dips at night, its signal well above the noise, and the aircraft heard on the first of two tabs, each on a row with its callsign, type, altitude and signal">
+<img src="https://raw.githubusercontent.com/jesmak/adsb_live/main/docs/images/receiver-line-light.png#gh-light-mode-only" width="400" alt="The same receiver on one row, receiving, with 9 aircraft tracked and 7 with a position">
+<img src="https://raw.githubusercontent.com/jesmak/adsb_live/main/docs/images/receiver-line-dark.png#gh-dark-mode-only" width="400" alt="The same receiver on one row, receiving, with 9 aircraft tracked and 7 with a position">
 </p>
 
 The integration comes with a dashboard card for a receiver's health. You pick the receiver, and the card finds its
@@ -276,7 +276,7 @@ Most receivers also feed Flightradar24 or another network. The [feeders](#feeder
 rows on a tab of their own by themselves, and a network the integration doesn't know can be added there from whatever
 entities you have for it.
 
-The compact layout puts the receiver on one row with a small curve, for a corner of another view.
+The line layout puts the receiver on one row, for a corner of another view, and opens the whole card when clicked.
 
 The integration serves the card itself and adds it to the dashboards' resources when it starts, so the card is always
 the integration's own version. With the resources set in YAML (`resource_mode: yaml`), it can't add or update
@@ -284,90 +284,82 @@ itself, and the log says which line to add, change or remove.
 
 ### Card options
 
-| Name               | Type   | Description                                                                                                                                                                                                                                                                                                              | Default                                                                         |
-| ------------------ | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
-| `type`             | string | `custom:adsb-receiver-card`                                                                                                                                                                                                                                                                                              | required                                                                        |
-| `device`           | string | The receiver's device                                                                                                                                                                                                                                                                                                    | required                                                                        |
-| `name`             | string | Replaces the receiver's name                                                                                                                                                                                                                                                                                             |                                                                                 |
-| `layout`           | string | `full`, or `compact` for one row                                                                                                                                                                                                                                                                                         | `full`                                                                          |
-| `feeders`          | list   | More feeders' status as rows on the feeders' tab, in `full` only, after the [feeders](#feeder) added to the receiver, which are shown without it                                                                                                                                                                         |                                                                                 |
-| `height_mode`      | string | How tall the card is, in `full` only. `auto` fits its content, `fixed` keeps it at `height`, `max` lets it grow up to `max_height`. In `fixed` and `max` the aircraft's or feeders' rows scroll (see [Sizes](#sizes)). A height in grid rows, set in the layout tab of a sections view, is used instead                  | `fixed` when `height` is set, `max` when only `max_height` is, otherwise `auto` |
-| `height`           | number | The card's height in pixels, for `fixed`                                                                                                                                                                                                                                                                                 |                                                                                 |
-| `max_height`       | number | The card's greatest height in pixels, for `max`                                                                                                                                                                                                                                                                          |                                                                                 |
-| `row_step`         | string | How the card rounds its height on automatic rows in a sections view, with `height_mode` at `auto` or `max`, or in `compact` whatever the height mode. `full` ends it on whole rows, `half` on half rows, which saves up to half a row but can leave the cards under it half a row off the rows of the sections beside it | `full`                                                                          |
-| `scroll_indicator` | string | How the aircraft's or feeders' rows show that there are more when they scroll, in `full` held to a height. `both` fades the edges where the rows run on and shows a thin scrollbar, `fade` only fades the edges, `scrollbar` only shows the scrollbar                                                                    | `both`                                                                          |
+Every option but `height` is in the card's visual editor, where the device picker offers only receivers.
+
+| Name            | Type    | Description                                                                                                                                                | Default  |
+| --------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| `type`          | string  | `custom:adsb-receiver-card`                                                                                                                                | required |
+| `device`        | string  | The receiver's device                                                                                                                                      | required |
+| `layout`        | string  | `full` is the whole card. `line` is the receiver's status on one row, and a click on it opens the whole card                                               | `full`   |
+| `title`         | string  | Replaces the receiver's name. A space hides the title                                                                                                      |          |
+| `icon`          | string  | An icon before the title, or at the start of the line, in the status's colour. The card picker sets `mdi:radar`                                            |          |
+| `show_figures`  | boolean | Shows the aircraft tracked, those with a position and the longest range                                                                                    | `true`   |
+| `show_curve`    | boolean | Shows the curve of the last day                                                                                                                            | `true`   |
+| `show_meter`    | boolean | Shows the signal and the noise                                                                                                                             | `true`   |
+| `show_aircraft` | boolean | Shows the aircraft heard                                                                                                                                   | `true`   |
+| `show_feeders`  | boolean | Shows the feeders. Without them the line doesn't say when one is down                                                                                      | `true`   |
+| `chart_rows`    | number  | The height of the curve in a sections view's rows, from 1 to 8                                                                                             | `1`      |
+| `list_rows`     | number  | The height of the aircraft's and the feeders' list in a sections view's rows, from 1 to 20. A row holds two aircraft or feeders, and a longer list scrolls | `2`      |
+| `height`        | number  | The card's height in pixels, for a dashboard fitted by the pixel. Never less than the parts need, and rounded up to whole rows in a sections view          |          |
+| `feeders`       | list    | More feeders' status as rows on the feeders' tab, after the [feeders](#feeder) added to the receiver, which are shown without it                           |          |
 
 Each item of `feeders` has these keys:
 
-| Name     | Type   | Description                                                                                                                                                                                         |
-| -------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `entity` | string | Whether the feeder is up. Its state is shown, with a green dot when it is on or connected, red when it is off or disconnected. A problem binary sensor reads the other way round, red when it is on |
-| `name`   | string | Replaces the entity's name                                                                                                                                                                          |
-| `detail` | string | A second entity whose state is shown after the first, such as the aircraft the feeder reports                                                                                                       |
-
-Everything can be set in the card's visual editor, where the device picker offers only receivers, except
-`height_mode`, `height` and `max_height`, which are set in YAML. In a sections view the layout tab sets the card's
-height. They are for where there is no layout tab, such as a masonry or panel view, or a stack or other card the card is
-inside, even in a sections view.
+| Name     | Type   | Description                                                                                                                                                                                                               | Default  |
+| -------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| `entity` | string | Whether the feeder is up. Its state is shown, with a green dot when it is on or connected, red when it is off, disconnected, unavailable or missing. A problem binary sensor reads the other way round, red when it is on | required |
+| `name`   | string | Replaces the entity's name                                                                                                                                                                                                |          |
+| `detail` | string | A second entity whose state is shown after the first, such as the aircraft the feeder reports                                                                                                                             |          |
 
 ### What the card shows
 
 - **The status.** Receiving, in green, while positions come in. Quiet, in grey, when none do. That is usually an empty
   sky, and an aircraft heard without a position counts as quiet too, as it may simply not send one. Unavailable, in
   red, when the positions sensor is unavailable or disabled, as it is when the integration can't reach readsb. The
-  numbers, the curve, the meter and the aircraft are then left out.
-- **Messages per second and positions per minute** after the status, and the receiver's readsb version beside its
-  name.
+  card keeps its parts then, with dashes for the numbers.
+- **Messages per second and positions per minute** under the title. While no aircraft is tracked, they give way to how
+  long ago one was last heard, from Home Assistant's statistics of the last day. After a restart of Home Assistant
+  under an empty sky, that time can count from the restart until the hour's statistics are in.
 - **The aircraft tracked**, with a position or without, how many of them have a position, and the longest range in the
   last 15 minutes. Clicking a number opens its sensor.
 - **The curve** of aircraft tracked over the last 24 hours, from Home Assistant's long-term statistics, each hour's
-  mean with the present value at the end. The peak under it is the most tracked at once. A curve's top is never below
-  4, so a sky of one aircraft doesn't look as full as a busy one. A receiver added in the last hour has only the
-  present value, shown as a dot at the end. Pointing at the curve shows the hour under the pointer and its mean.
-- **Signal and noise** on a meter from −50 to 0 dBFS, the gap between them shaded. A signal close to the noise means
+  mean with the present value at the end. The peak in its corner is the most tracked at once. A curve's top is never
+  below 4, so a sky of one aircraft doesn't look as full as a busy one. A receiver added in the last hour has only the
+  present value, shown as a dot at the end. Pointing at the curve, or moving along it with the arrow keys, shows an
+  hour with its mean and the most tracked in it.
+- **Signal and noise** on a meter from −50 to 0 dBFS, the gap between them filled. A signal close to the noise means
   the antenna hears little. After a minute without messages the signal is unknown and only the noise is shown. A
-  receiver that gets its messages over the network rather than from a radio of its own has neither, and no meter.
-- **Tabs** under the meter, for the aircraft heard and the feeders, each with its count. The aircraft's tab is shown
-  first, unless a feeder is down, unavailable or missing. Then the feeders' tab is shown first, and a red dot on it
-  says so. A tab picked by hand stays until the page is loaded again. Without feeders there are no tabs, just the
-  aircraft, and an unavailable receiver shows its feeders alone.
+  receiver that gets its messages over the network rather than from a radio of its own has neither, so turn the meter
+  off for one.
+- **Tabs** for the aircraft heard and the feeders, each with its count. The aircraft's tab is shown first, unless a
+  feeder is down, unavailable or missing. Then the feeders' tab is shown first, and a red dot on it says so. A tab
+  picked by hand stays until the page is loaded again. Without feeders there are no tabs, just the aircraft.
 - **The aircraft heard** are the ones the receiver itself has heard in the last minute, never those only adsb.fi adds
-  to a map, heard last first. Each row has the aircraft's callsign, or its registration or address, and type, its
-  altitude, its ground speed, how long ago it was heard, and its signal on the meter's scale. An icon after the type
-  says whether its position is known, and one without a position is dimmed. The list is read with
+  to a map, heard last first. Each row has the aircraft's callsign, or its registration or address, its type, its
+  altitude and its signal on the meter's scale. One without a position is dimmed and marked with an icon. Pointing at a
+  row shows its registration, its ground speed, its signal and how long ago it was heard. The list is read with
   [`adsb_live.get_receiver_aircraft`](#adsb_liveget_receiver_aircraft) every 10 seconds, and only while the aircraft
   are shown.
 - **The feeders**, a row each: those added to the receiver by name, then those of `feeders`. A feeder added to the
-  receiver is named after its device, and listed once even when `feeders` names it too.
+  receiver is named after its device, and listed once even when `feeders` names it too. Clicking a feeder opens its
+  status.
 
-In the compact layout the row shows the status, the aircraft tracked, those with a position and the messages per
-second, with the curve on the right. Clicking it opens the aircraft tracked sensor. It has no list of aircraft.
+The line shows the status, the aircraft tracked and those with a position. When the receiver tracks nothing, it says how
+long ago an aircraft was last heard, and when a feeder is down, it names the feeder instead. Where the words don't fit,
+they turn into icons.
 
 ### Sizes
 
-In a sections view the card takes a whole section by default and can be made as narrow as three quarters of one. Its
-texts wrap where they don't fit. Held to a height, they keep to one line each instead, cut short with the whole text as
-a tooltip, so the card's height depends only on its width. On a narrow card the
-readsb version is left out, and the meter, and the aircraft's tab when there are tabs, use short names. In the compact
-layout the curve is left out below 280 px, so the texts keep their room.
+The card's height follows from its options, never from its width or from how many aircraft there are, and is whole rows
+of a sections view. Only `height` outside a sections view sets it to the pixel. With every part it is 7 rows. The curve
+takes one row of these, or as many as `chart_rows` says, and the list two, or as many as `list_rows` says. The line is
+one row. Rows set for the card in the layout tab don't change it.
 
-The full layout's parts down to the list add up to half rows of a sections view, with the same gap between them, and
-an aircraft and a feeder are half a row each, so the card fills rows exactly while nothing wraps. On automatic rows in a
-sections view the card ends on whole rows, so the cards under it stay on the rows. Any room left over stays under the
-list, so nothing above it moves when the other tab is picked. With `row_step: half` it ends on half rows instead.
-With `max_height`, it grows the same way up to that height rounded down to its rows, so it stays on the rows when it
-reaches it too. The compact layout is one row on a full section.
+In a sections view the card takes a whole section by default and can be made as narrow as three quarters of one, or a
+line as narrow as half. On a narrow card the tabs lose their icons first and then their names.
 
-On automatic rows the card is as tall as the aircraft or feeders shown. With `height_mode: fixed` the card is always
-`height` pixels tall, and with `height_mode: max` it grows to `max_height` pixels at most. In a sections view, rows set
-to a number give the card its height instead. Held to a height, everything above the aircraft or feeders stays in view
-and only their rows scroll, with any room they don't need left under them. The card never gets lower than six rows of a
-sections view, which hold everything above them with the column heads and two aircraft, or three feeders, under the
-tabs. Without feeders, and so without tabs, the same six rows hold three aircraft. Held to rows, the compact layout is
-one row at any width.
-
-<img src="https://raw.githubusercontent.com/jesmak/adsb_live/main/docs/images/receiver-quiet-narrow-light.png#gh-light-mode-only" width="260" alt="A quiet receiver on a narrow card, tracking one aircraft without a position, its rates and figure labels wrapped and the meter's names shortened, with Flightradar24 disconnected, so the feeders' tab is shown first with a red dot">
-<img src="https://raw.githubusercontent.com/jesmak/adsb_live/main/docs/images/receiver-quiet-narrow-dark.png#gh-dark-mode-only" width="260" alt="A quiet receiver on a narrow card, tracking one aircraft without a position, its rates and figure labels wrapped and the meter's names shortened, with Flightradar24 disconnected, so the feeders' tab is shown first with a red dot">
+<img src="https://raw.githubusercontent.com/jesmak/adsb_live/main/docs/images/receiver-quiet-narrow-light.png#gh-light-mode-only" width="310" alt="A quiet receiver on a narrow card, tracking one aircraft without a position, with Flightradar24 disconnected, so the feeders' tab is shown first with a red dot">
+<img src="https://raw.githubusercontent.com/jesmak/adsb_live/main/docs/images/receiver-quiet-narrow-dark.png#gh-dark-mode-only" width="310" alt="A quiet receiver on a narrow card, tracking one aircraft without a position, with Flightradar24 disconnected, so the feeders' tab is shown first with a red dot">
 
 ## Examples
 
@@ -442,10 +434,26 @@ The receiver on one row, for a corner of another view:
 ```yaml
 type: custom:adsb-receiver-card
 device: 0123456789abcdef0123456789abcdef
-layout: compact
+layout: line
 ```
 
 Device ids are easiest to pick in the card's visual editor.
+
+## Upgrading from 1.x
+
+The sensors, their history, the feeds and the integration's settings carry over. Only the receiver card changed. A card
+with an option that is gone shows an error that names it until it is changed.
+
+- **`name`** is now `title`.
+- **`layout: compact`** is now `layout: line`. It has no curve, and a click on it opens the whole card in place of the
+  aircraft tracked.
+- **`height_mode`, `max_height` and `row_step`** are gone. The card's height follows from its options, as
+  [Sizes](#sizes) says, and rows set for the card in the layout tab no longer change it. For a longer list, set
+  `list_rows`. `height` in pixels still works.
+- **`scroll_indicator`** is gone. A list that scrolls shows a thin scrollbar.
+- **The card is at most one section wide** in a sections view.
+- **An aircraft's speed and how long ago it was heard** are shown when its row is pointed at, and the readsb version is
+  only on the receiver's device page.
 
 ## Upgrading from the separate ADS-B receiver card
 
@@ -453,7 +461,8 @@ The receiver card used to be a repository of its own, ADS-B receiver card. It no
 separate repository has been removed. If you installed it, remove it in the Marketplace, and check that its resource
 (`/local/community/adsb-receiver-card/…`) is gone from Settings › Dashboards › Resources. Until it is, the log warns about it
 at every start, the card picker may list the card twice, and the browser's console may show an error from the separate
-card. Your dashboards need no changes, as the card's type stays `custom:adsb-receiver-card`.
+card. The card's type stays `custom:adsb-receiver-card`, and its options change as [Upgrading from 1.x](#upgrading-from-1x)
+says.
 
 ## Data
 
@@ -532,10 +541,12 @@ built card doesn't match `frontend/`, run `git config core.hooksPath .githooks` 
 
 | Path                                | What it contains                                                                                                       |
 | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `__init__.py`                       | Setup: the receiver and one coordinator per feed                                                                       |
-| `config_flow.py`                    | The receiver and feed forms                                                                                            |
+| `__init__.py`                       | Setup: the receiver, and one coordinator per feed and per feeder                                                       |
+| `config_flow.py`                    | The receiver, feed and feeder forms                                                                                    |
 | `coordinator.py`                    | Fetching the statistics and the feeds, and the receiver's aircraft for its list                                        |
-| `sensor.py`                         | The health sensors, feed sensors and nearest aircraft                                                                  |
+| `sensor.py`                         | The health sensors, feed sensors, nearest aircraft and what the feeders report                                         |
+| `binary_sensor.py`                  | The feeders' connections                                                                                               |
+| `feeders.py`                        | The kinds of feeders and reading their status                                                                          |
 | `event.py`                          | The feeds' event entities                                                                                              |
 | `services.py`                       | The actions: an aircraft's route and photo, and the receiver's aircraft for its list                                   |
 | `aircraft.py`                       | Reading readsb's JSON, trails and building feed items                                                                  |

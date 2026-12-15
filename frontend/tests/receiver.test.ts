@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+    lastHeard,
     curvePoints,
     feederRows,
     feederState,
@@ -106,7 +107,8 @@ describe("numbers", () => {
         // checked too: the system setting leaves it to the browser.
         it("leaves the locale to the browser with the system setting", () => {
             const formats = vi.spyOn(Intl, "NumberFormat");
-            formatNumber(1234567.5, { language: "hi", number_format: "system" }, 1);
+            // A precision of its own, as a formatter made once is kept.
+            formatNumber(1234567.5, { language: "hi", number_format: "system" }, 3);
             expect(formats).toHaveBeenCalledWith(undefined, expect.anything());
             formats.mockRestore();
         });
@@ -146,15 +148,15 @@ describe("a feeder's dot", () => {
             // Only a binary sensor reads "problem" the other way round.
             { id: "sensor.feeder_problem", state: "on", device_class: "problem", dot: "ok" },
             { id: "sensor.feeder_status", state: "syncing", device_class: undefined, dot: "unknown" },
-            { id: "binary_sensor.fr24_link", state: "unavailable", device_class: "connectivity", dot: "unknown" },
+            { id: "binary_sensor.fr24_link", state: "unavailable", device_class: "connectivity", dot: "error" },
             { id: "binary_sensor.feeder_problem", state: "unknown", device_class: "problem", dot: "unknown" },
         ])("is $dot for $id at $state", ({ id, state, device_class, dot }) => {
             expect(feederState(entity(id, state, device_class ? { device_class } : {}))).toBe(dot);
         });
     });
 
-    it("is unknown for an entity that doesn't exist", () => {
-        expect(feederState(undefined)).toBe("unknown");
+    it("is red for an entity that doesn't exist", () => {
+        expect(feederState(undefined)).toBe("error");
     });
 });
 
@@ -213,9 +215,9 @@ describe("the curve", () => {
             { start: 100 * HOUR, mean: null, max: null },
         ];
         expect(curvePoints(rows, start, now, 3)).toEqual([
-            { time: 75 * HOUR + HOUR / 2, value: 9 },
-            { time: 76 * HOUR + HOUR / 2, value: 1.5 },
-            { time: 99 * HOUR + HOUR / 2, value: 2 },
+            { time: 75 * HOUR + HOUR / 2, value: 9, hour: 75 * HOUR, max: 9 },
+            { time: 76 * HOUR + HOUR / 2, value: 1.5, hour: 76 * HOUR, max: 3 },
+            { time: 99 * HOUR + HOUR / 2, value: 2, hour: 99 * HOUR, max: 4 },
             { time: now, value: 3 },
         ]);
     });
@@ -264,5 +266,27 @@ describe("the curve", () => {
         ])("is drawn so that it shows with $case", ({ points, path }) => {
             expect(linePath(points, start, now, 100, 10, 4)).toBe(path);
         });
+    });
+});
+
+describe("when an aircraft was last heard", () => {
+    const HOUR = 3_600_000;
+    const rows = [
+        { start: 10 * HOUR, mean: 2, max: 4 },
+        { start: 11 * HOUR, mean: 0.5, max: 1 },
+        { start: 12 * HOUR, mean: 0, max: 0 },
+        { start: 13 * HOUR, mean: 0, max: 0 },
+    ];
+    it.each([
+        { case: "the count's change to 0 in an hour with aircraft", changed: 11.4 * HOUR, heard: 11.4 * HOUR },
+        { case: "its change in the running hour, which has no statistics yet", changed: 14.2 * HOUR, heard: 14.2 * HOUR },
+        { case: "the last hour with aircraft, when the change is a restart in a silent hour", changed: 13.5 * HOUR, heard: 12 * HOUR },
+        { case: "the last hour with aircraft, without a time of change", changed: NaN, heard: 12 * HOUR },
+    ])("is $case", ({ changed, heard }) => {
+        expect(lastHeard(rows, changed)).toBe(heard);
+    });
+
+    it("is unknown when no hour has any", () => {
+        expect(lastHeard(rows.slice(2), 13.5 * HOUR)).toBeNull();
     });
 });

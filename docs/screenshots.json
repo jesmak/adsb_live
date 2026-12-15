@@ -1213,7 +1213,8 @@
                     "name": "Flightradar24",
                     "detail": "sensor.fr24feed_reported"
                   }
-                ]
+                ],
+                "icon": "mdi:radar"
               }
             ]
           }
@@ -1232,21 +1233,23 @@
             "name": "Flightradar24",
             "detail": "sensor.fr24feed_reported"
           }
-        ]
+        ],
+        "icon": "mdi:radar"
       }
     },
     {
-      "name": "receiver-compact",
+      "name": "receiver-line",
       "width": 400,
       "card": {
         "type": "custom:adsb-receiver-card",
         "device": "receiver",
-        "layout": "compact"
+        "layout": "line",
+        "icon": "mdi:radar"
       }
     },
     {
       "name": "receiver-quiet-narrow",
-      "width": 250,
+      "width": 300,
       "states": {
         "sensor.ads_b_aircraft_tracked": {
           "state": "1",
@@ -1319,7 +1322,8 @@
             "name": "Flightradar24",
             "detail": "sensor.fr24feed_reported"
           }
-        ]
+        ],
+        "icon": "mdi:radar"
       }
     }
   ]
