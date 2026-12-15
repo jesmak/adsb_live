@@ -12,6 +12,9 @@ export type FeederState = "ok" | "error" | "unknown";
 export interface Point {
     time: number;
     value: number;
+    /** The start of the hour the value is the mean of, and the hour's maximum. The present value has neither. */
+    hour?: number;
+    max?: number;
 }
 
 /** The receivers there are, for the picker and the card's first configuration. */
@@ -68,9 +71,10 @@ export function feederRows(hass: HomeAssistant | undefined, config: AdsbReceiver
     return [...found, ...(config.feeders ?? []).filter((feeder) => !shown.has(feeder.entity))];
 }
 
+/** The card's title: its own, which may be only spaces for none, or else the receiver's name. */
 export function receiverName(hass: HomeAssistant, config: AdsbReceiverCardConfig): string {
     const device = hass.devices?.[config.device];
-    return config.name || device?.name_by_user || device?.name || config.device;
+    return config.title ?? (device?.name_by_user || device?.name || config.device);
 }
 
 /** The sensor's number, or null when it has none right now. */
@@ -123,12 +127,21 @@ function numberLocale(format: NumberFormat): string | string[] | undefined {
     }
 }
 
+/** The number formatters made so far, as making one costs far more than using it and a redraw writes dozens of numbers. */
+const formatters = new Map<string, Intl.NumberFormat>();
+
 /** A number in the viewer's format, with the sensor's own precision when it has one. */
 export function formatNumber(value: number, format: NumberFormat, precision?: number): string {
-    return new Intl.NumberFormat(numberLocale(format), {
-        ...(precision === undefined ? {} : { minimumFractionDigits: precision, maximumFractionDigits: precision }),
-        ...(format.number_format === "none" ? { useGrouping: false } : {}),
-    }).format(value);
+    const key = `${format.language}|${format.number_format}|${precision}`;
+    let formatter = formatters.get(key);
+    if (!formatter) {
+        formatter = new Intl.NumberFormat(numberLocale(format), {
+            ...(precision === undefined ? {} : { minimumFractionDigits: precision, maximumFractionDigits: precision }),
+            ...(format.number_format === "none" ? { useGrouping: false } : {}),
+        });
+        formatters.set(key, formatter);
+    }
+    return formatter.format(value);
 }
 
 /** Where noise and signal fall on the meter, as percentages of its width. Without noise the meter has nothing to compare with. */
@@ -147,10 +160,13 @@ export function meterPlace(level: number): number {
 const UP = ["on", "connected", "online", "ok", "home"];
 const DOWN = ["off", "disconnected", "offline", "not_home"];
 
-/** A feeder's dot. A problem sensor is on when something is wrong, so it reads the other way. */
+/**
+ * A feeder's dot, and whether it has a problem, which an unavailable or missing entity is too. A problem sensor is on when
+ * something is wrong, so it reads the other way. A state that says neither up nor down, as a sensor's count, is unknown.
+ */
 export function feederState(entity: HassEntity | undefined): FeederState {
-    if (!entity) {
-        return "unknown";
+    if (!entity || entity.state === "unavailable") {
+        return "error";
     }
     const state = entity.state.toLowerCase();
     const inverted = entity.entity_id.startsWith("binary_sensor.") && entity.attributes.device_class === "problem";
@@ -173,10 +189,15 @@ const HALF_HOUR = 30 * 60_000;
 export function curvePoints(rows: StatisticRow[], start: number, now: number, current: number | null): Point[] {
     const all = rows
         .filter((row) => typeof row.mean === "number" && row.start <= now)
-        .map((row) => ({ time: Math.min(row.start + HALF_HOUR, now), value: row.mean as number }))
+        .map((row) => ({
+            time: Math.min(row.start + HALF_HOUR, now),
+            value: row.mean as number,
+            hour: row.start,
+            ...(typeof row.max === "number" ? { max: row.max } : {}),
+        }))
         .sort((one, other) => one.time - other.time);
     const first = all.findIndex((point) => point.time >= start);
-    const points = first < 0 ? all.slice(-1) : all.slice(Math.max(first - 1, 0));
+    const points: Point[] = first < 0 ? all.slice(-1) : all.slice(Math.max(first - 1, 0));
     if (current !== null) {
         points.push({ time: now, value: current });
     }
@@ -187,6 +208,21 @@ export function curvePoints(rows: StatisticRow[], start: number, now: number, cu
 export function peakOf(rows: StatisticRow[], start: number, current: number | null): number {
     const maximums = rows.filter((row) => row.start + 2 * HALF_HOUR > start).map((row) => row.max ?? row.mean ?? 0);
     return Math.max(0, current ?? 0, ...maximums);
+}
+
+/**
+ * When the receiver last tracked an aircraft, for one that tracks none now: when its count went to 0. A restart of Home
+ * Assistant also counts as a change, so a change in an hour whose statistics say that nothing was heard isn't believed,
+ * and the end of the last hour with an aircraft is given instead. Null when the statistics have no such hour.
+ */
+export function lastHeard(rows: StatisticRow[], changed: number): number | null {
+    const most = (row: StatisticRow) => row.max ?? row.mean ?? 0;
+    const hour = rows.find((row) => row.start <= changed && changed < row.start + 2 * HALF_HOUR);
+    if (Number.isFinite(changed) && (!hour || most(hour) > 0)) {
+        return changed;
+    }
+    const heard = rows.filter((row) => most(row) > 0).map((row) => row.start + 2 * HALF_HOUR);
+    return heard.length ? Math.max(...heard) : null;
 }
 
 /**

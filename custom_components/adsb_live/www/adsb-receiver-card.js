@@ -1,4 +1,4 @@
-/*! adsb-receiver-card 1.5.0 | MIT License */
+/*! adsb-receiver-card 2.0.0 | MIT License */
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __decorateClass = (decorators, target, key, kind) => {
@@ -597,8 +597,7 @@ function r5(r6) {
 }
 
 // src/const.ts
-var CARD_VERSION = "1.5.0";
-var DEFAULT_SCROLL_INDICATOR = "both";
+var CARD_VERSION = "2.0.0";
 var PLATFORM = "adsb_live";
 var RECEIVER_MANUFACTURER = "readsb";
 var SENSORS = [
@@ -655,145 +654,243 @@ function heardAgo(heard, now) {
   return seconds < 60 ? { unit: "seconds", value: seconds } : { unit: "minutes", value: Math.floor(seconds / 60) };
 }
 
-// src/fade.ts
-var SCROLL_INDICATORS = ["both", "fade", "scrollbar"];
-function validScrollIndicator(config) {
-  return config.scroll_indicator === void 0 || config.scroll_indicator === null || SCROLL_INDICATORS.includes(config.scroll_indicator);
+// src/editor-parts.ts
+function helperOf(text, name) {
+  const key = `editor.${name}_helper`;
+  const helper = text(key);
+  return helper === key ? void 0 : helper;
 }
-function scrollIndicator(config, fallback) {
-  return config.scroll_indicator ?? fallback;
+function dropdown(name, values, text) {
+  return {
+    name,
+    required: true,
+    selector: { select: { mode: "dropdown", options: values.map((value) => ({ value, label: text(`editor.${name}_${value}`) })) } }
+  };
 }
-function scrollIndicatorSchema(text) {
-  return [
-    {
-      name: "scroll_indicator",
-      selector: {
-        select: {
-          mode: "dropdown",
-          options: SCROLL_INDICATORS.map((value) => ({ value, label: text(`editor.scroll_indicator_${value}`) }))
-        }
-      }
-    }
-  ];
+function layoutField(layouts, text) {
+  return dropdown("layout", layouts, text);
 }
-function scrollIndicatorData(config, fallback) {
-  return { ...config, scroll_indicator: scrollIndicator(config, fallback) };
+function shownField(offered, label) {
+  return {
+    name: "shown",
+    selector: { select: { multiple: true, mode: "list", options: offered.map((value) => ({ value, label: label(value) })) } }
+  };
 }
-function tidyScrollIndicator(config, fallback) {
-  const tidied = { ...config };
-  if (scrollIndicator(tidied, fallback) === fallback) {
-    delete tidied.scroll_indicator;
-  }
-  return tidied;
+var editorHelperStyle = /* @__PURE__ */ (() => i`
+    .editor-helper {
+        margin: 8px 0 24px;
+        padding: 0 16px;
+        font-size: 12px;
+        line-height: 1.4;
+        color: var(--secondary-text-color);
+    }
+`)();
+var TYPING_MS = 350;
+function typedOnly(after, before, texts) {
+  const a3 = after ?? {};
+  const b3 = before ?? {};
+  const changed = [.../* @__PURE__ */ new Set([...Object.keys(a3), ...Object.keys(b3)])].filter((key) => JSON.stringify(a3[key]) !== JSON.stringify(b3[key]));
+  return changed.length > 0 && changed.every((key) => texts.includes(key));
 }
-var fadeStyles = i`
-    .fades {
-        --fade-length: min(24px, 25%);
-        scroll-padding-block: calc(var(--fade-top-offset, 0px) + var(--fade-length, 24px)) var(--fade-length, 24px);
-    }
-
-    .fade-top {
-        mask-image: linear-gradient(
-            to bottom,
-            #000 var(--fade-top-offset, 0px),
-            transparent var(--fade-top-offset, 0px),
-            #000 calc(var(--fade-top-offset, 0px) + var(--fade-length, 24px))
-        );
-    }
-
-    .fade-bottom {
-        mask-image: linear-gradient(to top, transparent, #000 var(--fade-length, 24px));
-    }
-
-    .fade-top.fade-bottom {
-        mask-image: linear-gradient(
-            to bottom,
-            #000 var(--fade-top-offset, 0px),
-            transparent var(--fade-top-offset, 0px),
-            #000 calc(var(--fade-top-offset, 0px) + var(--fade-length, 24px)),
-            #000 calc(100% - var(--fade-length, 24px)),
-            transparent
-        );
-    }
-
-    /* Over the card's own scrollbar style, whatever its selector. */
-    .scroll-hidden {
-        scrollbar-width: none !important;
-    }
-
-    .scroll-hidden::-webkit-scrollbar {
-        display: none;
-    }
-`;
-function markFade(part) {
-  const hidden = part.scrollHeight - part.clientHeight;
-  part.classList.toggle("fade-top", hidden > 1 && part.scrollTop > 1);
-  part.classList.toggle("fade-bottom", hidden > 1 && hidden - part.scrollTop > 1);
-}
-var onScroll = (event) => markFade(event.currentTarget);
-var ScrollFade = class {
-  constructor(host, parts, indicator) {
-    this.host = host;
-    this.parts = parts;
-    this.indicator = indicator;
-    /** Each followed part with the children whose size it watches. */
-    this.followed = /* @__PURE__ */ new Map();
-    this.resized = typeof ResizeObserver === "undefined" ? void 0 : new ResizeObserver((entries) => {
-      for (const { target } of entries) {
-        const part = this.followed.has(target) ? target : target.parentElement;
-        if (part && this.followed.has(part)) {
-          markFade(part);
-        }
-      }
+var Typing = class {
+  constructor(host, send) {
+    this.send = send;
+    host.addEventListener("focusout", () => {
+      if (this.pending !== void 0) this.now();
     });
-    host.addController(this);
   }
-  hostConnected() {
-    if (this.host.hasUpdated) {
-      this.follow();
-    }
+  /** A change made: a typed one waits, any other goes now. */
+  changed(typed) {
+    window.clearTimeout(this.pending);
+    if (typed) this.pending = window.setTimeout(() => this.now(), TYPING_MS);
+    else this.now();
   }
-  hostUpdated() {
-    if (this.host.isConnected) {
-      this.follow();
-    }
-  }
-  hostDisconnected() {
-    for (const part of [...this.followed.keys()]) {
-      this.forget(part);
-    }
-  }
-  follow() {
-    const indicator = this.indicator();
-    const now = new Set(indicator === "scrollbar" ? [] : this.parts());
-    for (const part of [...this.followed.keys()]) {
-      if (!now.has(part)) {
-        this.forget(part);
-      }
-    }
-    for (const part of now) {
-      if (!this.followed.has(part)) {
-        part.addEventListener("scroll", onScroll, { passive: true });
-        this.resized?.observe(part);
-      }
-      part.classList.add("fades");
-      part.classList.toggle("scroll-hidden", indicator === "fade");
-      const before = this.followed.get(part) ?? [];
-      const children = [...part.children];
-      before.filter((child) => !children.includes(child)).forEach((child) => this.resized?.unobserve(child));
-      children.filter((child) => !before.includes(child)).forEach((child) => this.resized?.observe(child));
-      this.followed.set(part, children);
-      markFade(part);
-    }
-  }
-  forget(part) {
-    this.followed.get(part)?.forEach((child) => this.resized?.unobserve(child));
-    this.followed.delete(part);
-    part.removeEventListener("scroll", onScroll);
-    this.resized?.unobserve(part);
-    part.classList.remove("fades", "fade-top", "fade-bottom", "scroll-hidden");
+  now() {
+    window.clearTimeout(this.pending);
+    this.pending = void 0;
+    this.send();
   }
 };
+function editorTools(index, count, texts, move, remove) {
+  return b2`<button class="editor-act" title=${texts.up} ?disabled=${index === 0} @click=${() => move(-1)}>
+            <ha-icon icon="mdi:arrow-up"></ha-icon>
+        </button>
+        <button class="editor-act" title=${texts.down} ?disabled=${index === count - 1} @click=${() => move(1)}>
+            <ha-icon icon="mdi:arrow-down"></ha-icon>
+        </button>
+        <button class="editor-act" title=${texts.remove} @click=${remove}>
+            <ha-icon icon="mdi:delete-outline"></ha-icon>
+        </button>`;
+}
+function itemRow(item, nested) {
+  return b2`<div class="editor-item ${item.open ? "open" : ""}">
+            <button class="editor-pick" aria-expanded=${item.open ? "true" : "false"} @click=${item.toggle}>
+                <span class="editor-icon"><ha-icon icon=${item.icon}></ha-icon></span>
+                <span class="editor-text"><b>${item.title}</b>${item.sub ? b2`<small>${item.sub}</small>` : A}</span>
+                ${nested ? A : b2`<ha-icon class="editor-chevron" icon="mdi:chevron-right"></ha-icon>`}
+            </button>
+            ${item.tools}
+        </div>
+        ${item.open ? b2`<div class="editor-item-form">${item.form()}</div>` : A}`;
+}
+function editorList(items, texts, add, options = {}) {
+  const nested = options.nested ?? false;
+  return b2`<div class="editor-list ${nested ? "nested" : ""}">
+        <div class="editor-heading">${texts.heading}<span>${items.length}</span></div>
+        ${items.length ? items.map((item) => itemRow(item, nested)) : b2`<div class="editor-none">${texts.none}</div>`}
+        <button class="editor-add" aria-expanded=${options.adding === void 0 ? A : String(options.adding)} @click=${add}>
+            <ha-icon icon=${options.adding ? "mdi:close" : "mdi:plus"}></ha-icon>${texts.add}
+        </button>
+        ${options.after ?? A}
+    </div>`;
+}
+var editorListStyle = /* @__PURE__ */ (() => i`
+    .editor-list {
+        margin: 16px 0;
+        --editor-panel: var(--secondary-background-color);
+    }
+    .editor-list.nested {
+        margin: 12px 0 4px;
+        --editor-panel: var(--card-background-color);
+    }
+    .editor-heading {
+        display: flex;
+        justify-content: space-between;
+        font-weight: 500;
+        margin-bottom: 6px;
+    }
+    .editor-heading span,
+    .editor-none {
+        color: var(--secondary-text-color);
+        font-weight: 400;
+    }
+    .editor-item {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        border-radius: 8px;
+    }
+    .editor-item.open {
+        background: var(--editor-panel);
+        border-radius: 8px 8px 0 0;
+    }
+    .editor-pick,
+    .editor-act,
+    .editor-add {
+        font: inherit;
+        color: inherit;
+        background: none;
+        border: 0;
+        cursor: pointer;
+    }
+    .editor-act:disabled {
+        cursor: default;
+        opacity: 0.35;
+    }
+    .editor-pick {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 6px;
+        text-align: left;
+        border-radius: 8px;
+    }
+    .editor-list.nested .editor-pick {
+        padding: 4px;
+    }
+    .editor-icon {
+        flex: none;
+        width: 32px;
+        height: 32px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        background: var(--editor-panel);
+        color: var(--state-icon-color);
+        --mdc-icon-size: 18px;
+        line-height: 0;
+    }
+    .editor-text {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+    }
+    .editor-text b {
+        font-weight: 500;
+    }
+    .editor-text b,
+    .editor-text small {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .editor-text small {
+        color: var(--secondary-text-color);
+        font-size: 12px;
+    }
+    .editor-chevron {
+        flex: none;
+        color: var(--secondary-text-color);
+        --mdc-icon-size: 20px;
+        transition: transform var(--ha-animation-duration-normal, 250ms) ease;
+    }
+    .editor-item.open .editor-chevron {
+        transform: rotate(90deg);
+    }
+    .editor-act {
+        flex: none;
+        width: 32px;
+        height: 32px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        color: var(--secondary-text-color);
+        --mdc-icon-size: 20px;
+    }
+    .editor-item-form {
+        background: var(--editor-panel);
+        border-radius: 0 0 8px 8px;
+        padding: 4px 12px 12px;
+        margin-bottom: 6px;
+    }
+    .editor-list.nested .editor-item-form {
+        padding: 4px 8px;
+    }
+    .editor-add {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        margin-top: 8px;
+        padding: 6px 12px;
+        border-radius: 999px;
+        color: var(--primary-color);
+        border: 1px solid color-mix(in srgb, var(--primary-color) 40%, transparent);
+        --mdc-icon-size: 18px;
+    }
+    @media (hover: hover) {
+        .editor-item:not(.open) .editor-pick:hover {
+            background: color-mix(in srgb, var(--secondary-text-color) 12%, transparent);
+        }
+        .editor-pick:hover .editor-chevron {
+            color: var(--primary-text-color);
+        }
+        .editor-act:not(:disabled):hover {
+            background: color-mix(in srgb, var(--secondary-text-color) 12%, transparent);
+            color: var(--primary-text-color);
+        }
+        .editor-add:hover {
+            border-color: var(--secondary-text-color);
+        }
+    }
+    @media (prefers-reduced-motion: reduce) {
+        .editor-chevron {
+            transition: none;
+        }
+    }
+`)();
 
 // src/localize/languages/en.json
 var en_default = {
@@ -801,11 +898,13 @@ var en_default = {
     name: "ADS-B receiver",
     description: "The state of an ADS-B receiver from the ADS-B Live integration",
     invalid_configuration: "Invalid configuration. Pick a receiver.",
-    invalid_height: "Invalid height. height and max_height must be positive numbers of pixels, and height_mode auto, fixed or max.",
-    invalid_row_step: "Invalid rounding. row_step must be full or half.",
-    invalid_scroll_indicator: "Invalid scroll_indicator. It must be both, fade or scrollbar.",
+    invalid_height: "Invalid height. height must be a positive number of pixels.",
     no_receiver: "Receiver not found",
-    no_entity: "Entity {entity} not found"
+    no_entity: "Entity {entity} not found",
+    invalid_layout: "Invalid layout. layout must be full or line.",
+    invalid_rows: "Invalid number of rows. {option} must be a whole number from {least} to {most}.",
+    removed_options: "These options are no longer in use, {options}. Remove them. The README's section on upgrading tells more.",
+    close: "Close"
   },
   status: {
     receiving: "Receiving",
@@ -818,69 +917,91 @@ var en_default = {
     positions_one: "{value} position/min"
   },
   figures: {
-    tracked: "tracked",
-    with_position: "with a position",
-    range: "range, {minutes}\xA0min"
+    tracked: "Tracked",
+    with_position: "Positioned",
+    range: "Range",
+    range_window: "{minutes} min"
   },
   curve: {
+    label: "The aircraft tracked over the last day",
     past: "{hours} h ago",
+    middle: "{hours} h",
     now: "now",
-    peak: "peak {value}",
-    point: "{time} \xB7 {value} tracked on average",
-    point_now: "now \xB7 {value} tracked"
+    peak: "Peak",
+    mean: "Average",
+    most: "At most",
+    tracked: "Tracked",
+    present: "Now"
   },
   meter: {
     signal: "Signal",
-    noise: "Noise",
-    signal_unknown: "Signal unknown",
-    noise_short: "N",
-    signal_short: "S"
+    noise: "Noise"
   },
   list: {
-    title: "Aircraft heard",
-    title_short: "Aircraft",
-    name_type: "Callsign \xB7 type",
-    altitude: "Altitude",
+    title: "Aircraft",
     signal: "Signal",
-    located: "Position known",
     not_located: "No position",
     ground: "on the ground",
-    now: "now",
-    seconds: "{value} s",
-    minutes: "{value} min",
-    speed: "{value} km/h",
+    now: "just now",
+    seconds: "{value} s ago",
+    minutes: "{value} min ago",
+    speed: "Speed",
     empty: "No aircraft heard in the last minute",
-    failed: "The aircraft couldn't be read"
+    failed: "The aircraft couldn't be read",
+    type: "Type",
+    registration: "Registration",
+    position: "Position",
+    heard: "Heard",
+    unknown: "unknown"
   },
   feeders: {
     title: "Feeders",
-    problem: "A feeder has a problem"
+    problem: "A feeder has a problem",
+    none: "The receiver has no feeders",
+    down: "{name} down",
+    several_down: "{count} feeders down",
+    status: "Status",
+    detail: "Detail"
   },
   editor: {
-    device: "Receiver",
-    name: "Name",
-    name_helper: "Replaces the receiver's name",
     layout: "Layout",
     layout_full: "Full",
-    layout_compact: "Compact, one row",
-    row_step: "Rounding in a sections view",
-    row_step_helper: "With automatic row height, the card's height is rounded up to whole rows, or to half rows to save space.",
-    row_step_full: "Whole rows",
-    row_step_half: "Half rows",
-    scroll_indicator: "Scrolling",
-    scroll_indicator_helper: "Shown when the card's height is limited and its content doesn't all fit",
-    scroll_indicator_both: "Faded edge and scrollbar",
-    scroll_indicator_fade: "Faded edge",
-    scroll_indicator_scrollbar: "Scrollbar",
-    feeders: "Feeders",
-    feeders_helper: "Other feeders' status as rows on a tab of their own. The feeders added to the receiver in the ADS-B Live integration are shown automatically. Here you can add feeders from other sources.",
+    layout_line: "Line",
+    title: "Title",
+    title_helper: "Left empty, the title shown is the receiver's name. If a space is set as its content, the title is hidden.",
+    icon: "Icon",
+    device: "Receiver",
+    shown: "Details shown",
+    show_figures: "Aircraft counts and range",
+    show_curve: "The last day's curve",
+    show_meter: "Signal and noise",
+    show_aircraft: "Aircraft heard",
+    show_feeders: "Feeders",
+    chart_rows: "Height of the curve, in rows",
+    chart_rows_helper: "Rows mean the rows of a sections view",
+    list_rows: "Height of the list, in rows",
+    list_rows_helper: "Rows mean the rows of a sections view. A list longer than this scrolls.",
+    feeders: "Other feeders",
+    feeders_none: "No other feeders",
+    feeders_add: "Add a feeder",
+    feeders_new: "New feeder",
+    feeders_helper: "The feeders added to the receiver in the ADS-B Live integration are shown automatically. Here you can add feeders from other sources.",
+    up: "Move up",
+    down: "Move down",
+    remove: "Remove",
     feeder_entity: "Status",
     feeder_entity_helper: "Whether the feeder is up",
     feeder_name: "Name",
     feeder_name_helper: "Replaces the entity's name",
     feeder_detail: "Detail",
     feeder_detail_helper: "Shown after the status, such as the aircraft the feeder reports"
-  }
+  },
+  quiet: {
+    minutes: "Last heard {value} min ago",
+    hours: "Last heard {value} h ago",
+    nothing: "Nothing heard in {hours} hours"
+  },
+  unavailable: "No data from the receiver"
 };
 
 // src/localize/languages/fi.json
@@ -889,11 +1010,13 @@ var fi_default = {
     name: "ADS-B-vastaanotin",
     description: "ADS-B-vastaanottimen tila ADS-B Live -integraatiosta",
     invalid_configuration: "Virheellinen konfiguraatio. Valitse vastaanotin.",
-    invalid_height: "Virheellinen korkeus. Korkeuksien (height ja max_height) on oltava positiivisia lukuja pikselein\xE4, ja korkeustilan (height_mode) auto, fixed tai max.",
-    invalid_row_step: "Virheellinen py\xF6ristys. Py\xF6ristyksen (row_step) on oltava full tai half.",
-    invalid_scroll_indicator: "Virheellinen scroll_indicator. Sen on oltava both, fade tai scrollbar.",
+    invalid_height: "Virheellinen korkeus. Korkeuden (height) on oltava positiivinen luku pikselein\xE4.",
     no_receiver: "Vastaanotinta ei l\xF6ydy",
-    no_entity: "Entiteetti\xE4 {entity} ei l\xF6ydy"
+    no_entity: "Entiteetti\xE4 {entity} ei l\xF6ydy",
+    invalid_layout: "Virheellinen asettelu. Asettelun (layout) on oltava full tai line.",
+    invalid_rows: "Virheellinen rivim\xE4\xE4r\xE4. Asetuksen {option} on oltava kokonaisluku v\xE4lilt\xE4 {least}\u2013{most}.",
+    removed_options: "N\xE4m\xE4 asetukset eiv\xE4t ole en\xE4\xE4 k\xE4yt\xF6ss\xE4, {options}. Poista ne. Lis\xE4tietoja README:n p\xE4ivitysosiosta.",
+    close: "Sulje"
   },
   status: {
     receiving: "Kuulee",
@@ -906,69 +1029,91 @@ var fi_default = {
     positions_one: "{value} sijainti/min"
   },
   figures: {
-    tracked: "seurannassa",
-    with_position: "sijainnilla",
-    range: "kantama, {minutes}\xA0min"
+    tracked: "Seurannassa",
+    with_position: "Sijainnilla",
+    range: "Kantama",
+    range_window: "{minutes} min"
   },
   curve: {
+    label: "Seurannassa olleet koneet viimeisen vuorokauden aikana",
     past: "{hours} h sitten",
+    middle: "{hours} h",
     now: "nyt",
-    peak: "huippu {value}",
-    point: "klo {time} \xB7 keskim\xE4\xE4rin {value} seurannassa",
-    point_now: "nyt \xB7 {value} seurannassa"
+    peak: "Huippu",
+    mean: "Keskim\xE4\xE4rin",
+    most: "Enint\xE4\xE4n",
+    tracked: "Seurannassa",
+    present: "Nyt"
   },
   meter: {
     signal: "Signaali",
-    noise: "Kohina",
-    signal_unknown: "Signaali ei tiedossa",
-    noise_short: "K",
-    signal_short: "S"
+    noise: "Kohina"
   },
   list: {
-    title: "Kuultavat koneet",
-    title_short: "Koneet",
-    name_type: "Tunnus \xB7 tyyppi",
-    altitude: "Korkeus",
+    title: "Koneet",
     signal: "Signaali",
-    located: "Sijainti tiedossa",
     not_located: "Ei sijaintia",
     ground: "maassa",
-    now: "nyt",
-    seconds: "{value} s",
-    minutes: "{value} min",
-    speed: "{value} km/h",
+    now: "juuri nyt",
+    seconds: "{value} s sitten",
+    minutes: "{value} min sitten",
+    speed: "Nopeus",
     empty: "Viimeisen minuutin aikana ei ole kuultu koneita",
-    failed: "Koneita ei saatu luettua"
+    failed: "Koneita ei saatu luettua",
+    type: "Tyyppi",
+    registration: "Rekisteritunnus",
+    position: "Sijainti",
+    heard: "Kuultu",
+    unknown: "ei tiedossa"
   },
   feeders: {
     title: "Sy\xF6tteet",
-    problem: "Sy\xF6tteess\xE4 on ongelma"
+    problem: "Sy\xF6tteess\xE4 on ongelma",
+    none: "Vastaanottimella ei ole sy\xF6tteit\xE4",
+    down: "{name} poikki",
+    several_down: "{count} sy\xF6tett\xE4 poikki",
+    status: "Tila",
+    detail: "Lis\xE4tieto"
   },
   editor: {
-    device: "Vastaanotin",
-    name: "Nimi",
-    name_helper: "Korvaa vastaanottimen nimen",
     layout: "Asettelu",
     layout_full: "T\xE4ysi",
-    layout_compact: "Tiivis, yksi rivi",
-    row_step: "Py\xF6ristys osioihin jaetussa n\xE4kym\xE4ss\xE4",
-    row_step_helper: "Automaattisella rivikorkeudella kortin korkeus py\xF6ristet\xE4\xE4n yl\xF6sp\xE4in kokonaisiin riveihin, tai tilan s\xE4\xE4st\xE4miseksi puolikkaisiin riveihin.",
-    row_step_full: "Kokonaisiin riveihin",
-    row_step_half: "Puolikkaisiin riveihin",
-    scroll_indicator: "Vieritys",
-    scroll_indicator_helper: "N\xE4kyy, kun kortin korkeus on rajattu eik\xE4 koko sis\xE4lt\xF6 mahdu siihen",
-    scroll_indicator_both: "H\xE4ivytetty reuna ja vierityspalkki",
-    scroll_indicator_fade: "H\xE4ivytetty reuna",
-    scroll_indicator_scrollbar: "Vierityspalkki",
-    feeders: "Sy\xF6tteet",
-    feeders_helper: "Muiden sy\xF6tt\xE4jien tila rivein\xE4 omalla v\xE4lilehdell\xE4\xE4n. ADS-B Live -integraatiossa vastaanottimelle lis\xE4tyt sy\xF6tt\xE4j\xE4t n\xE4kyv\xE4t automaattisesti. T\xE4h\xE4n voit lis\xE4t\xE4 sy\xF6tt\xE4ji\xE4 muista l\xE4hteist\xE4.",
+    layout_line: "Rivi",
+    title: "Otsikko",
+    title_helper: "Tyhj\xE4ksi j\xE4tettyn\xE4 otsikkona n\xE4ytet\xE4\xE4n vastaanottimen nimi. Jos sis\xE4ll\xF6ksi asetetaan v\xE4lily\xF6nti, otsikko piilotetaan.",
+    icon: "Kuvake",
+    device: "Vastaanotin",
+    shown: "N\xE4ytett\xE4v\xE4t tiedot",
+    show_figures: "Koneiden m\xE4\xE4r\xE4t ja kantama",
+    show_curve: "Vuorokauden k\xE4yr\xE4",
+    show_meter: "Signaali ja kohina",
+    show_aircraft: "Kuultavat koneet",
+    show_feeders: "Sy\xF6tteet",
+    chart_rows: "K\xE4yr\xE4n korkeus rivein\xE4",
+    chart_rows_helper: "Riveill\xE4 tarkoitetaan osiot-n\xE4kym\xE4n rivej\xE4",
+    list_rows: "Listan korkeus rivein\xE4",
+    list_rows_helper: "Riveill\xE4 tarkoitetaan osiot-n\xE4kym\xE4n rivej\xE4. T\xE4t\xE4 pidempi lista vierii.",
+    feeders: "Muut sy\xF6tteet",
+    feeders_none: "Ei muita sy\xF6tteit\xE4",
+    feeders_add: "Lis\xE4\xE4 sy\xF6te",
+    feeders_new: "Uusi sy\xF6te",
+    feeders_helper: "ADS-B Live -integraatiossa vastaanottimelle lis\xE4tyt sy\xF6tt\xE4j\xE4t n\xE4kyv\xE4t automaattisesti. T\xE4h\xE4n voit lis\xE4t\xE4 sy\xF6tt\xE4ji\xE4 muista l\xE4hteist\xE4.",
+    up: "Siirr\xE4 yl\xF6s",
+    down: "Siirr\xE4 alas",
+    remove: "Poista",
     feeder_entity: "Tila",
     feeder_entity_helper: "Onko sy\xF6tt\xE4j\xE4 toiminnassa",
     feeder_name: "Nimi",
     feeder_name_helper: "Korvaa entiteetin nimen",
     feeder_detail: "Lis\xE4tieto",
     feeder_detail_helper: "N\xE4ytet\xE4\xE4n tilan per\xE4ss\xE4, esimerkiksi sy\xF6tt\xE4j\xE4n raportoimat koneet"
-  }
+  },
+  quiet: {
+    minutes: "Viimeksi kuultu {value} min sitten",
+    hours: "Viimeksi kuultu {value} h sitten",
+    nothing: "Mit\xE4\xE4n ei ole kuultu {hours} tuntiin"
+  },
+  unavailable: "Vastaanottimelta ei saada tietoja"
 };
 
 // src/localize/localize.ts
@@ -1005,255 +1150,247 @@ function browserLanguage() {
   return document.documentElement.lang || navigator.language || "en";
 }
 
-// src/height.ts
-var HEIGHT_MODES = ["auto", "fixed", "max"];
-var pixels = (value) => value == null || typeof value === "number" && Number.isFinite(value) && value > 0;
-function validHeight(config) {
-  return (config.height_mode == null || HEIGHT_MODES.includes(config.height_mode)) && pixels(config.height) && pixels(config.max_height);
-}
-function heightMode(config) {
-  return config.height_mode ?? (config.height ? "fixed" : config.max_height ? "max" : "auto");
-}
-var ROW_HEIGHT = 56;
-var ROW_GAP = 8;
-function heightStyle(config, layout, minimum = 0) {
-  const rows = config.grid_options ? config.grid_options.rows : config.layout_options?.grid_rows;
-  if (layout === "grid" && typeof rows === "number") {
-    return "height: 100%";
-  }
-  const mode = heightMode(config);
-  if (mode === "fixed" && config.height) {
-    return `height: ${Math.max(config.height, minimum)}px`;
-  }
-  return mode === "max" && config.max_height ? `max-height: ${Math.max(config.max_height, minimum)}px` : "";
-}
-function gridMinRows(minimum) {
-  return Math.max(1, Math.ceil((minimum + ROW_GAP) / (ROW_HEIGHT + ROW_GAP)));
-}
-function heightCardSize(config, content, minimum = 0) {
-  const mode = heightMode(config);
-  if (mode === "fixed" && config.height) {
-    return Math.max(1, Math.round(Math.max(config.height, minimum) / 50));
-  }
-  return mode === "max" && config.max_height ? Math.max(1, Math.min(content, Math.round(Math.max(config.max_height, minimum) / 50))) : content;
+// src/types.ts
+var LAYOUTS = ["full", "line"];
+var PARTS = ["show_figures", "show_curve", "show_meter", "show_aircraft", "show_feeders"];
+var CHART_ROWS = { least: 1, most: 8, preferred: 1 };
+var LIST_ROWS = { least: 1, most: 20, preferred: 2 };
+function shows(config, part) {
+  return config?.[part] !== false;
 }
 
-// src/rows.ts
-var ROW_STEPS = ["full", "half"];
-var ROW_PX = 64;
-var ROW_GAP_PX = 8;
-function validRowStep(config) {
-  return config.row_step === void 0 || config.row_step === null || ROW_STEPS.includes(config.row_step);
+// src/size.ts
+var ROW = 56;
+var ROW_GAP = 8;
+var SIDES = 34;
+var HEADER = 32;
+var SUB = 14;
+var FIGURES = 62;
+var METER = 28;
+var TABS = 38;
+var GAP = 12;
+var WIDEST_GAP = 24;
+function tabbed(config) {
+  return shows(config, "show_aircraft") && shows(config, "show_feeders");
 }
-var step = (config) => config.row_step === "half" ? ROW_PX / 2 : ROW_PX;
-var SLACK_PX = 0.01;
-function drawnScale(card) {
-  const layout = Number.parseFloat(getComputedStyle(card).width) || 0;
-  const drawn = card.getBoundingClientRect().width;
-  return layout > 0 && drawn > 0 ? drawn / layout : 1;
+function hasList(config) {
+  return shows(config, "show_aircraft") || shows(config, "show_feeders");
 }
-function filledHeight(content, config, limit = Infinity) {
-  return Math.min(Math.max(1, Math.ceil((content - SLACK_PX + ROW_GAP_PX) / step(config))) * step(config) - ROW_GAP_PX, limit);
+function hasTitle(config) {
+  return config.title?.trim() !== "";
 }
-function fillLimit(config, layout, minimum = 0) {
-  const rows = config.grid_options ? config.grid_options.rows : config.layout_options?.grid_rows;
-  if (layout !== "grid" || typeof rows === "number") {
-    return 0;
-  }
-  const mode = heightMode(config);
-  if (mode === "fixed" && config.height) {
-    return 0;
-  }
-  if (mode !== "max" || !config.max_height) {
-    return Infinity;
-  }
-  const down = Math.floor((config.max_height + ROW_GAP_PX) / step(config)) * step(config) - ROW_GAP_PX;
-  return Math.max(down, filledHeight(minimum, config));
+function listHeight(config) {
+  return (config.list_rows ?? LIST_ROWS.preferred) * (ROW + ROW_GAP);
 }
-function filledStyle(config, layout, minimum, filled) {
-  const limit = fillLimit(config, layout, minimum);
-  if (!limit) {
-    return heightStyle(config, layout, minimum);
-  }
-  return [limit < Infinity && `max-height: ${limit}px`, filled && `min-height: ${filled}px`].filter(Boolean).join("; ");
-}
-function rowStepSchema(config, text) {
-  if (heightMode(config) === "fixed" && config.height) {
-    return [];
-  }
+function partHeights(config) {
   return [
-    {
-      name: "row_step",
-      selector: {
-        select: { mode: "dropdown", options: ROW_STEPS.map((value) => ({ value, label: text(`editor.row_step_${value}`) })) }
-      }
-    }
+    HEADER + (hasTitle(config) ? SUB : 0),
+    ...shows(config, "show_figures") ? [FIGURES] : [],
+    ...shows(config, "show_curve") ? [heightOf(config.chart_rows ?? CHART_ROWS.preferred)] : [],
+    ...shows(config, "show_meter") ? [METER] : [],
+    ...hasList(config) ? [listHeight(config) + (tabbed(config) ? TABS : 0)] : []
   ];
 }
-function rowStepData(config) {
-  return { ...config, row_step: config.row_step ?? "full" };
+function leastHeight(config) {
+  const parts = partHeights(config);
+  return SIDES + parts.reduce((sum, height) => sum + height, 0) + GAP * (parts.length - 1);
 }
-function tidyRowStep(config) {
-  const tidied = { ...config };
-  if (tidied.row_step !== "half" || heightMode(tidied) === "fixed" && tidied.height) {
-    delete tidied.row_step;
+function rowsOf(config) {
+  if (config.layout === "line") {
+    return 1;
   }
-  return tidied;
+  return Math.ceil((Math.max(config.height ?? 0, leastHeight(config)) + ROW_GAP) / (ROW + ROW_GAP));
+}
+function heightOf(rows) {
+  return rows * (ROW + ROW_GAP) - ROW_GAP;
+}
+function heightPx(config, inSections) {
+  return config.height && !inSections && config.layout !== "line" ? Math.max(config.height, leastHeight(config)) : heightOf(rowsOf(config));
+}
+function gapOf(config, height) {
+  const gaps = partHeights(config).length - 1;
+  const grows = shows(config, "show_curve") || hasList(config);
+  return grows || gaps < 1 ? GAP : Math.min(WIDEST_GAP, GAP + Math.floor((height - leastHeight(config)) / gaps));
+}
+function validRows(rows, range) {
+  return rows === void 0 || rows === null || Number.isInteger(rows) && Number(rows) >= range.least && Number(rows) <= range.most;
+}
+function validHeight(height) {
+  return height === void 0 || height === null || typeof height === "number" && Number.isFinite(height) && height > 0;
+}
+var REMOVED_OPTIONS = ["name", "height_mode", "max_height", "row_step", "scroll_indicator"];
+function removedOptions(config) {
+  return REMOVED_OPTIONS.filter((name) => name in config);
 }
 
 // src/editor.ts
-function receiverSchema(config, text) {
-  return [
-    {
-      name: "device",
-      required: true,
-      selector: { device: { filter: { integration: PLATFORM, manufacturer: RECEIVER_MANUFACTURER } } }
-    },
-    { name: "name", selector: { text: {} } },
-    {
-      name: "layout",
-      selector: {
-        select: {
-          mode: "list",
-          options: [
-            { value: "full", label: text("editor.layout_full") },
-            { value: "compact", label: text("editor.layout_compact") }
-          ]
-        }
-      }
-    },
-    // The height mode is set in YAML only. The compact layout has none, and so always offers its row step.
-    ...rowStepSchema(compact(config) ? withoutHeight(config) : config, text),
-    ...scrollIndicatorSchema(text)
-  ];
+var DEFAULTS = { layout: "full", chart_rows: CHART_ROWS.preferred, list_rows: LIST_ROWS.preferred };
+function rowsField(name, range) {
+  return { name, selector: { number: { min: range.least, max: range.most, step: 1, mode: "box" } } };
 }
-function compact(config) {
-  return config.layout === "compact";
-}
-function withoutHeight(config) {
-  const rest = { ...config };
-  delete rest.height_mode;
-  delete rest.height;
-  delete rest.max_height;
-  return rest;
-}
-function feedersSchema(text) {
-  return [
-    {
-      name: "feeders",
-      selector: {
-        object: {
-          multiple: true,
-          label_field: "entity",
-          fields: {
-            entity: {
-              label: text("editor.feeder_entity"),
-              description: text("editor.feeder_entity_helper"),
-              required: true,
-              selector: { entity: {} }
-            },
-            name: { label: text("editor.feeder_name"), description: text("editor.feeder_name_helper"), selector: { text: {} } },
-            detail: {
-              label: text("editor.feeder_detail"),
-              description: text("editor.feeder_detail_helper"),
-              selector: { entity: {} }
-            }
-          }
-        }
-      }
-    }
-  ];
-}
-function compactFeeders(feeders) {
-  return (feeders ?? []).filter((feeder) => !!feeder?.entity).map((feeder) => {
-    const entry = { entity: feeder.entity };
-    if (feeder.name) {
-      entry.name = feeder.name;
-    }
-    if (feeder.detail) {
-      entry.detail = feeder.detail;
-    }
-    return entry;
-  });
+var FEEDER_SCHEMA = [
+  { name: "entity", required: true, selector: { entity: {} } },
+  { name: "name", selector: { text: {} } },
+  { name: "detail", selector: { entity: {} } }
+];
+function compactFeeder(feeder) {
+  return {
+    entity: feeder.entity ?? "",
+    ...feeder.name ? { name: feeder.name } : {},
+    ...feeder.detail ? { detail: feeder.detail } : {}
+  };
 }
 var AdsbReceiverCardEditor = class extends i4 {
+  constructor() {
+    super(...arguments);
+    this.typing = new Typing(this, () => this.send());
+  }
   setConfig(config) {
-    this.config = config;
+    this.config = { ...config };
   }
   render() {
-    if (!this.hass || !this.config) {
+    const { config, hass } = this;
+    if (!hass || !config) {
       return A;
     }
-    const data = {
-      layout: "full",
-      ...scrollIndicatorData(rowStepData(compact(this.config) ? withoutHeight(this.config) : this.config), DEFAULT_SCROLL_INDICATOR)
-    };
-    return b2`
-            <ha-form
-                .hass=${this.hass}
-                .data=${data}
-                .schema=${receiverSchema(this.config, (key) => this.text(key))}
-                .computeLabel=${(entry) => this.text(`editor.${entry.name}`)}
-                .computeHelper=${(entry) => this.helper(entry.name)}
+    const text = (key) => this.text(key);
+    const schema = [
+      layoutField(LAYOUTS, text),
+      { name: "title", selector: { text: {} } },
+      { name: "icon", selector: { icon: {} } },
+      {
+        name: "device",
+        required: true,
+        selector: { device: { filter: { integration: PLATFORM, manufacturer: RECEIVER_MANUFACTURER } } }
+      },
+      shownField(PARTS, (part) => text(`editor.${part}`)),
+      ...shows(config, "show_curve") ? [rowsField("chart_rows", CHART_ROWS)] : [],
+      ...hasList(config) ? [rowsField("list_rows", LIST_ROWS)] : []
+    ];
+    return b2`<ha-form
+                .hass=${hass}
+                .data=${{ ...DEFAULTS, ...config, shown: PARTS.filter((part) => shows(config, part)) }}
+                .schema=${schema}
+                .computeLabel=${(entry) => text(`editor.${entry.name}`)}
+                .computeHelper=${(entry) => helperOf(text, entry.name)}
                 @value-changed=${this.valueChanged}
             ></ha-form>
-            <p class="helper">${this.text("editor.feeders_helper")}</p>
-            <ha-form
-                .hass=${this.hass}
-                .data=${data}
-                .schema=${feedersSchema((key) => this.text(key))}
-                .computeLabel=${(entry) => this.text(`editor.${entry.name}`)}
-                @value-changed=${this.valueChanged}
-            ></ha-form>
-        `;
+            ${shows(config, "show_feeders") ? this.feeders(hass, text) : A}`;
   }
-  static get styles() {
-    return i`
-            .helper {
-                margin: 16px 0 8px;
-                padding: 0 16px;
-                font-size: 12px;
-                line-height: 1.4;
-                color: var(--secondary-text-color);
-            }
-        `;
+  feeders(hass, text) {
+    const feeders = this.config?.feeders ?? [];
+    const tools = { up: text("editor.up"), down: text("editor.down"), remove: text("editor.remove") };
+    return b2`${editorList(
+      feeders.map((feeder, index) => {
+        const entity = hass.states[feeder.entity];
+        const title = feeder.name || entity?.attributes.friendly_name || feeder.entity;
+        return {
+          icon: "mdi:upload-network-outline",
+          title: title || text("editor.feeders_new"),
+          sub: title && title !== feeder.entity ? feeder.entity : void 0,
+          open: this.open === index,
+          toggle: () => this.open = this.open === index ? void 0 : index,
+          tools: editorTools(
+            index,
+            feeders.length,
+            tools,
+            (by) => this.move(index, by),
+            () => this.removeFeeder(index)
+          ),
+          form: () => b2`<ha-form
+                                .hass=${hass}
+                                .data=${feeder}
+                                .schema=${FEEDER_SCHEMA}
+                                .computeLabel=${(entry) => text(`editor.feeder_${entry.name}`)}
+                                .computeHelper=${(entry) => helperOf(text, `feeder_${entry.name}`)}
+                                @value-changed=${(event) => this.feederChanged(event, index)}
+                            ></ha-form>`
+        };
+      }),
+      { heading: text("editor.feeders"), none: text("editor.feeders_none"), add: text("editor.feeders_add") },
+      () => {
+        this.open = feeders.length;
+        this.setFeeders([...feeders, { entity: "" }], false);
+      }
+    )}
+            <div class="editor-helper">${text("editor.feeders_helper")}</div>`;
   }
-  valueChanged(event) {
-    const value = compact(event.detail.value) ? withoutHeight(event.detail.value) : event.detail.value;
-    const config = tidyScrollIndicator(tidyRowStep(value), DEFAULT_SCROLL_INDICATOR);
-    const feeders = compactFeeders(config.feeders);
-    if (feeders.length) {
-      config.feeders = feeders;
-    } else {
+  move(index, by) {
+    const feeders = [...this.config?.feeders ?? []];
+    const [moved] = feeders.splice(index, 1);
+    feeders.splice(index + by, 0, moved);
+    if (this.open === index) {
+      this.open = index + by;
+    } else if (this.open === index + by) {
+      this.open = index;
+    }
+    this.setFeeders(feeders, false);
+  }
+  removeFeeder(index) {
+    if (this.open !== void 0 && this.open >= index) {
+      this.open = this.open === index ? void 0 : this.open - 1;
+    }
+    this.setFeeders(
+      (this.config?.feeders ?? []).filter((_2, at) => at !== index),
+      false
+    );
+  }
+  feederChanged(event, index) {
+    event.stopPropagation();
+    const feeders = this.config?.feeders ?? [];
+    const changed = compactFeeder(event.detail.value);
+    this.setFeeders(
+      feeders.map((feeder, at) => at === index ? changed : feeder),
+      typedOnly(changed, feeders[index], ["name"])
+    );
+  }
+  setFeeders(feeders, typed) {
+    const config = { ...this.config, feeders };
+    if (!feeders.length) {
       delete config.feeders;
     }
-    if (!config.name) {
-      delete config.name;
+    this.config = config;
+    this.typing.changed(typed);
+  }
+  valueChanged(event) {
+    event.stopPropagation();
+    const { shown, ...value } = event.detail.value;
+    const before = this.config;
+    const order = [...Object.keys(before).filter((key) => key in value), ...Object.keys(value)];
+    const config = Object.fromEntries(order.map((key) => [key, value[key]]));
+    for (const part of PARTS) {
+      if ((shown ?? []).includes(part)) {
+        delete config[part];
+      } else {
+        config[part] = false;
+      }
     }
-    delete config.list_open;
-    if (!config.layout || config.layout === "full") {
-      delete config.layout;
+    for (const [key, set] of Object.entries(config)) {
+      if (set === void 0 || set === null || set === "" || set === DEFAULTS[key]) {
+        delete config[key];
+      }
     }
-    this.dispatchEvent(new CustomEvent("config-changed", { detail: { config }, bubbles: true, composed: true }));
+    const waits = typedOnly(config, before, ["title", "chart_rows", "list_rows"]);
+    this.config = config;
+    this.typing.changed(waits);
+  }
+  send() {
+    this.dispatchEvent(new CustomEvent("config-changed", { detail: { config: this.config }, bubbles: true, composed: true }));
   }
   text(key) {
-    return translate(this.language(), key);
-  }
-  helper(name) {
-    const key = `editor.${name}_helper`;
-    const helper = translate(this.language(), key);
-    return helper === key ? void 0 : helper;
-  }
-  language() {
-    return this.hass?.locale?.language ?? this.hass?.language ?? browserLanguage();
+    return translate(this.hass?.locale?.language ?? this.hass?.language ?? browserLanguage(), key);
   }
 };
+AdsbReceiverCardEditor.styles = [editorListStyle, editorHelperStyle];
 __decorateClass([
   n4({ attribute: false })
 ], AdsbReceiverCardEditor.prototype, "hass", 2);
 __decorateClass([
   r5()
 ], AdsbReceiverCardEditor.prototype, "config", 2);
+__decorateClass([
+  r5()
+], AdsbReceiverCardEditor.prototype, "open", 2);
 if (!customElements.get("adsb-receiver-card-editor")) {
   customElements.define("adsb-receiver-card-editor", AdsbReceiverCardEditor);
 }
@@ -1272,6 +1409,376 @@ async function fetchStatistics(hass, id, start, now) {
     types: ["mean", "max"]
   });
   return answer?.[id] ?? [];
+}
+
+// src/look.ts
+var lookHeader = /* @__PURE__ */ (() => i`
+    .look-header {
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 32px;
+        min-width: 0;
+    }
+
+    .look-title {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 20px;
+        line-height: 24px;
+        font-weight: 400;
+        color: var(--primary-text-color);
+    }
+
+    /* Flex boxes without a line height: an inline icon's line box sits it below the disc's centre. */
+    .look-disc {
+        flex: none;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        line-height: 0;
+        width: 32px;
+        height: 32px;
+        border-radius: 50%;
+        background: color-mix(in srgb, var(--look-state, var(--secondary-text-color)) 16%, transparent);
+        color: var(--look-state, var(--state-icon-color, var(--secondary-text-color)));
+        --mdc-icon-size: 20px;
+    }
+
+    .look-disc ha-icon {
+        display: flex;
+    }
+
+    /* The title's 24 px line ends 4 px above the row's end, so this line starts 2 px under it. */
+    .look-sub {
+        flex: none;
+        min-width: 0;
+        margin-top: -2px;
+        font-size: 12px;
+        line-height: 16px;
+        color: var(--secondary-text-color);
+    }
+
+    /* Indented to the title: the disc and the gap. */
+    .look-header:has(.look-disc) + .look-sub {
+        padding-inline-start: 40px;
+    }
+`)();
+var lookScroll = /* @__PURE__ */ (() => i`
+    .look-scroll {
+        overflow-y: auto;
+        scrollbar-gutter: stable;
+        scrollbar-color: auto;
+        --look-before-bar: max(4px, (var(--look-pad, 16px) - var(--look-bar, 0px)) / 2);
+        margin-inline-end: calc(-1 * (var(--look-before-bar) + var(--look-bar, 0px)));
+        padding-inline-end: var(--look-before-bar);
+    }
+
+    .look-scroll::-webkit-scrollbar {
+        width: 4px;
+    }
+
+    .look-scroll::-webkit-scrollbar-thumb {
+        border-radius: 999px;
+        background: color-mix(in srgb, var(--secondary-text-color) 45%, transparent);
+    }
+
+    .look-scroll::-webkit-scrollbar-thumb:hover {
+        background: var(--secondary-text-color);
+    }
+
+    /* While a fold slides, set by the card on an ancestor, the thumb would change size on every frame. */
+    .look-sliding .look-scroll::-webkit-scrollbar-thumb {
+        background: transparent;
+    }
+
+    @supports not selector(::-webkit-scrollbar) {
+        .look-scroll {
+            scrollbar-width: thin;
+            scrollbar-color: color-mix(in srgb, var(--secondary-text-color) 45%, transparent) transparent;
+        }
+    }
+`)();
+function markBar(host, scroller) {
+  host.style.setProperty("--look-bar", `${scroller ? scroller.offsetWidth - scroller.clientWidth : 0}px`);
+}
+var lookLine = /* @__PURE__ */ (() => i`
+    .look-line {
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        gap: 10px;
+        box-sizing: border-box;
+        height: 56px;
+        padding: 12px;
+    }
+
+    /* A line inside a card of 56 px, rather than the card itself, has what the card's border leaves, or it runs past the
+       card's inside and its content sits below the middle. A panel view and some themes set the border's width to a 0
+       without a unit, which makes the sum invalid, so the least height fills the card where a line has no disc. */
+    .look-line.look-line-inset {
+        height: calc(56px - 2 * var(--ha-card-border-width, 1px));
+        min-height: min(56px, 100%);
+    }
+
+    .look-line-main {
+        flex: 0 1 auto;
+        min-width: 0;
+        font-size: 16px;
+        line-height: 24px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    /* Its basis is 0, so the main text has the first claim on the room. The words and the icons lie in one cell, the
+       hidden one keeping its width, so each can be measured whichever is shown. */
+    .look-line-rest {
+        flex: 1 1 0;
+        min-width: 0;
+        display: grid;
+        justify-items: end;
+        font-size: 13px;
+        line-height: 20px;
+        color: var(--secondary-text-color);
+    }
+
+    .look-rest-long,
+    .look-rest-short {
+        grid-area: 1 / 1;
+        max-width: 100%;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .look-rest-short {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        visibility: hidden;
+    }
+
+    .look-fit-icons .look-rest-long,
+    .look-fit-none .look-rest-long {
+        visibility: hidden;
+    }
+
+    .look-fit-icons .look-rest-short {
+        visibility: visible;
+    }
+
+    .look-rest-item {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        --mdc-icon-size: 16px;
+    }
+
+    .look-rest-item ha-icon {
+        display: flex;
+    }
+
+    /* A part that is only an icon, in the words before the rest. */
+    .look-rest-icon {
+        display: inline-flex;
+        vertical-align: -3px;
+        margin-inline-end: 6px;
+        --mdc-icon-size: 16px;
+    }
+
+    .look-rest-short .look-rest-icon {
+        margin-inline-end: 0;
+    }
+
+    /* Hidden but still laid out, out of the flow at the row's end, so measureLine() can read the room it needs. */
+    .look-line-iconic .look-line-label {
+        position: absolute;
+        inset-inline-end: 0;
+        visibility: hidden;
+        white-space: nowrap;
+        pointer-events: none;
+    }
+`)();
+function lineRest(parts, fit) {
+  const icon = (part) => {
+    const title = part.title ?? part.long ?? "";
+    return b2`<ha-icon
+            class="look-rest-icon ${part.tone ?? ""}"
+            icon=${part.icon ?? ""}
+            title=${title}
+            aria-label=${title}
+        ></ha-icon>`;
+  };
+  const worded = parts.filter((part) => part.long);
+  return b2`<span class="look-line-rest">
+        <span class="look-rest-long" aria-hidden=${fit.rest === "words" ? "false" : "true"}
+            >${parts.filter((part) => !part.long && part.icon).map(icon)}${worded.map(
+    (part, index) => b2`${index ? " \xB7 " : ""}<span class=${part.tone ?? ""} title=${part.title ?? A}>${part.long}</span>`
+  )}</span
+        >
+        <span class="look-rest-short" aria-hidden=${fit.rest === "icons" ? "false" : "true"}>
+            ${parts.filter((part) => part.icon && !part.minor).map(
+    (part) => part.long || part.short !== void 0 ? b2`<span
+                              class="look-rest-item ${part.tone ?? ""}"
+                              title=${part.title ?? part.long ?? ""}
+                              aria-label=${part.title ?? part.long ?? ""}
+                              ><ha-icon icon=${part.icon}></ha-icon>${part.short ?? A}</span
+                          >` : icon(part)
+  )}
+        </span>
+    </span>`;
+}
+var SLACK_PX = 0.01;
+var LABEL_ROOM_PX = 24;
+function measureLine(root, drawn) {
+  const cut = (part) => !!part && part.scrollWidth > part.clientWidth + SLACK_PX;
+  const empty = (part) => !part || !part.textContent?.trim() && !part.childElementCount;
+  const main = root.querySelector(".look-line-main");
+  const text = root.querySelector(".look-line-label");
+  let label = true;
+  if (text && main) {
+    if (drawn.label) {
+      label = !cut(main);
+    } else {
+      const free = root.querySelector(".look-line-rest")?.clientWidth ?? 0;
+      label = !cut(main) && free >= text.offsetWidth + LABEL_ROOM_PX;
+    }
+  }
+  const long = root.querySelector(".look-rest-long");
+  const short = root.querySelector(".look-rest-short");
+  const rest = empty(long) || !cut(long) ? "words" : !empty(short) && !cut(short) ? "icons" : "none";
+  return { rest, label };
+}
+var lookPlot = /* @__PURE__ */ (() => i`
+    .look-plot {
+        position: relative;
+        box-sizing: border-box;
+        overflow: hidden;
+        border: 1px solid var(--plot-border, color-mix(in srgb, var(--secondary-text-color) 22%, transparent));
+        border-radius: var(--plot-radius, 7px);
+        background: var(--plot-ground, color-mix(in srgb, var(--secondary-text-color) 6%, transparent));
+    }
+
+    .look-plate {
+        position: absolute;
+        padding: 0 3px;
+        border-radius: 3px;
+        font-size: 10.5px;
+        line-height: 15px;
+        white-space: nowrap;
+        color: var(--secondary-text-color);
+        background: color-mix(in srgb, var(--card-background-color, #fff) 85%, transparent);
+        pointer-events: none;
+    }
+
+    .look-plate.look-legend {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 0 5px;
+        font-size: 11px;
+        line-height: 18px;
+    }
+
+    .look-axis-in {
+        position: absolute;
+        inset: auto 3px 3px;
+        height: 15px;
+        pointer-events: none;
+    }
+
+    .look-axis-in > .look-plate {
+        bottom: 0;
+        transform: translateX(-50%);
+    }
+
+    .look-axis-in > .look-plate:first-child {
+        transform: none;
+    }
+
+    .look-axis-in > .look-plate:last-child {
+        transform: translateX(-100%);
+    }
+`)();
+var lookTip = /* @__PURE__ */ (() => i`
+    .look-tip {
+        position: absolute;
+        z-index: 2;
+        box-sizing: border-box;
+        padding: 6px 8px;
+        border-radius: 8px;
+        border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.25));
+        background: var(--card-background-color, #fff);
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+        color: var(--primary-text-color);
+        font-size: 11px;
+        line-height: 15px;
+        white-space: nowrap;
+        pointer-events: none;
+    }
+
+    .look-tip[hidden] {
+        display: none;
+    }
+`)();
+var DIALOG_MIN_PX = 320;
+var DIALOG_EDGE_PX = 8;
+var lookDialog = /* @__PURE__ */ (() => i`
+    .look-dialog {
+        position: fixed;
+        inset: auto;
+        margin: 0;
+        box-sizing: border-box;
+        flex-direction: column;
+        max-height: min(70vh, 480px);
+        border: 1px solid var(--ha-card-border-color, var(--divider-color, #e0e0e0));
+        border-radius: var(--ha-card-border-radius, 12px);
+        background:
+            linear-gradient(
+                var(--ha-card-background, var(--card-background-color, #fff)),
+                var(--ha-card-background, var(--card-background-color, #fff))
+            ),
+            var(--primary-background-color, #fff);
+        color: var(--primary-text-color);
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+        animation: look-dialog-in var(--ha-animation-duration-normal, 250ms) ease;
+    }
+
+    .look-dialog[open] {
+        display: flex;
+    }
+
+    .look-dialog::backdrop {
+        background: rgba(0, 0, 0, 0.2);
+    }
+
+    @keyframes look-dialog-in {
+        from {
+            opacity: 0;
+            transform: scale(0.97);
+        }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .look-dialog {
+            animation: none;
+        }
+    }
+`)();
+function placeDialog(dialog, line) {
+  const box = line.getBoundingClientRect();
+  const width = Math.min(Math.max(box.width, DIALOG_MIN_PX), window.innerWidth - 2 * DIALOG_EDGE_PX);
+  dialog.style.width = `${width}px`;
+  dialog.style.left = `${Math.min(Math.max(box.left, DIALOG_EDGE_PX), window.innerWidth - width - DIALOG_EDGE_PX)}px`;
+  const height = dialog.offsetHeight;
+  const top = box.top + height <= window.innerHeight - DIALOG_EDGE_PX ? box.top : box.bottom - height;
+  dialog.style.top = `${Math.max(top, DIALOG_EDGE_PX)}px`;
 }
 
 // src/receiver.ts
@@ -1317,7 +1824,7 @@ function feederRows(hass, config) {
 }
 function receiverName(hass, config) {
   const device = hass.devices?.[config.device];
-  return config.name || device?.name_by_user || device?.name || config.device;
+  return config.title ?? (device?.name_by_user || device?.name || config.device);
 }
 function valueOf(hass, entityId) {
   const state = entityId ? hass.states[entityId]?.state : void 0;
@@ -1349,11 +1856,18 @@ function numberLocale(format) {
       return format.language;
   }
 }
+var formatters = /* @__PURE__ */ new Map();
 function formatNumber(value, format, precision) {
-  return new Intl.NumberFormat(numberLocale(format), {
-    ...precision === void 0 ? {} : { minimumFractionDigits: precision, maximumFractionDigits: precision },
-    ...format.number_format === "none" ? { useGrouping: false } : {}
-  }).format(value);
+  const key = `${format.language}|${format.number_format}|${precision}`;
+  let formatter = formatters.get(key);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(numberLocale(format), {
+      ...precision === void 0 ? {} : { minimumFractionDigits: precision, maximumFractionDigits: precision },
+      ...format.number_format === "none" ? { useGrouping: false } : {}
+    });
+    formatters.set(key, formatter);
+  }
+  return formatter.format(value);
 }
 function meter(signal, noise) {
   if (noise === null) {
@@ -1367,8 +1881,8 @@ function meterPlace(level) {
 var UP = ["on", "connected", "online", "ok", "home"];
 var DOWN = ["off", "disconnected", "offline", "not_home"];
 function feederState(entity) {
-  if (!entity) {
-    return "unknown";
+  if (!entity || entity.state === "unavailable") {
+    return "error";
   }
   const state = entity.state.toLowerCase();
   const inverted = entity.entity_id.startsWith("binary_sensor.") && entity.attributes.device_class === "problem";
@@ -1382,7 +1896,12 @@ function feederState(entity) {
 }
 var HALF_HOUR = 30 * 6e4;
 function curvePoints(rows, start, now, current) {
-  const all = rows.filter((row) => typeof row.mean === "number" && row.start <= now).map((row) => ({ time: Math.min(row.start + HALF_HOUR, now), value: row.mean })).sort((one, other) => one.time - other.time);
+  const all = rows.filter((row) => typeof row.mean === "number" && row.start <= now).map((row) => ({
+    time: Math.min(row.start + HALF_HOUR, now),
+    value: row.mean,
+    hour: row.start,
+    ...typeof row.max === "number" ? { max: row.max } : {}
+  })).sort((one, other) => one.time - other.time);
   const first = all.findIndex((point) => point.time >= start);
   const points = first < 0 ? all.slice(-1) : all.slice(Math.max(first - 1, 0));
   if (current !== null) {
@@ -1393,6 +1912,15 @@ function curvePoints(rows, start, now, current) {
 function peakOf(rows, start, current) {
   const maximums = rows.filter((row) => row.start + 2 * HALF_HOUR > start).map((row) => row.max ?? row.mean ?? 0);
   return Math.max(0, current ?? 0, ...maximums);
+}
+function lastHeard(rows, changed) {
+  const most = (row) => row.max ?? row.mean ?? 0;
+  const hour = rows.find((row) => row.start <= changed && changed < row.start + 2 * HALF_HOUR);
+  if (Number.isFinite(changed) && (!hour || most(hour) > 0)) {
+    return changed;
+  }
+  const heard = rows.filter((row) => most(row) > 0).map((row) => row.start + 2 * HALF_HOUR);
+  return heard.length ? Math.max(...heard) : null;
 }
 function linePath(points, start, end, width, height, max) {
   if (!points.length || end <= start) {
@@ -1407,199 +1935,833 @@ function linePath(points, start, end, width, height, max) {
   return drawn.map((point, index) => `${index ? "L" : "M"}${x2(point.time).toFixed(1)},${y3(point.value).toFixed(1)}`).join("");
 }
 
+// src/styles.ts
+var styles = [
+  lookHeader,
+  lookScroll,
+  lookPlot,
+  lookTip,
+  lookLine,
+  lookDialog,
+  i`
+        :host {
+            display: block;
+        }
+
+        ha-card {
+            --tone: var(--secondary-text-color);
+            --look-state: var(--tone);
+            /* ha-card's own transition covers every property, so a change in the card's height would slide. */
+            transition: none;
+            box-sizing: border-box;
+            overflow: hidden;
+            container: adsb-receiver / inline-size;
+            font-variant-numeric: tabular-nums;
+        }
+        ha-card.receiving {
+            --tone: var(--success-color, #43a047);
+        }
+        ha-card.unavailable {
+            --tone: var(--error-color, #db4437);
+        }
+
+        /* The parts' heights and gaps are what size.ts adds up. What the rows leave over goes to the curve or the list, and
+           with neither of them evenly above and below the parts. */
+        .card {
+            --pad: 16px;
+            --look-pad: var(--pad);
+            position: relative;
+            box-sizing: border-box;
+            height: 100%;
+            padding: var(--pad);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+        }
+        .card > * {
+            flex: none;
+            min-width: 0;
+        }
+
+        .cut {
+            min-width: 0;
+            overflow: hidden;
+            white-space: nowrap;
+            text-overflow: ellipsis;
+        }
+
+        button {
+            font: inherit;
+            color: inherit;
+            background: none;
+            border: 0;
+            padding: 0;
+            margin: 0;
+            text-align: inherit;
+            cursor: pointer;
+        }
+        button:focus-visible,
+        .plot:focus-visible {
+            outline: 2px solid var(--primary-color);
+            outline-offset: 1px;
+        }
+
+        /* ---- The header ---- */
+
+        .pill {
+            flex: none;
+            padding: 0 8px;
+            border-radius: 999px;
+            font-size: 12px;
+            line-height: 18px;
+            white-space: nowrap;
+            color: var(--tone);
+            background: color-mix(in srgb, var(--tone) 15%, transparent);
+        }
+        .quiet .pill {
+            background: color-mix(in srgb, var(--tone) 12%, transparent);
+        }
+        /* In the place of a title that is hidden. */
+        .look-header > .look-sub {
+            flex: 1 1 auto;
+            margin: 0;
+            font-size: 13px;
+        }
+        .close {
+            flex: none;
+            display: grid;
+            place-items: center;
+            width: 40px;
+            height: 40px;
+            margin: -4px -8px -4px 0;
+            border-radius: 50%;
+            color: var(--secondary-text-color);
+            --mdc-icon-size: 20px;
+            line-height: 0;
+        }
+
+        /* ---- The figures ---- */
+
+        .figures {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 8px;
+        }
+        .tile {
+            box-sizing: border-box;
+            height: 62px;
+            padding: 8px 10px;
+            border-radius: 12px;
+            background: color-mix(in srgb, var(--secondary-text-color) 6%, transparent);
+            display: flex;
+            flex-direction: column;
+        }
+        .tile-name {
+            max-width: 100%;
+            font-size: 12px;
+            line-height: 16px;
+            color: var(--secondary-text-color);
+        }
+        .tile-value {
+            max-width: 100%;
+            font-size: 24px;
+            line-height: 30px;
+        }
+        .unit {
+            font-size: 13px;
+            /* A smaller font on the line would otherwise make the line taller. */
+            line-height: 0;
+            color: var(--secondary-text-color);
+        }
+
+        /* ---- The curve ---- */
+
+        .card > .curve {
+            position: relative;
+            flex: 1 0 calc(var(--chart-rows) * 64px - 8px);
+            display: flex;
+            flex-direction: column;
+        }
+        .plot {
+            flex: 1 1 0;
+            min-height: 0;
+            cursor: crosshair;
+            /* A finger drawn sideways moves along the curve, up and down it still scrolls the page. */
+            touch-action: pan-y;
+        }
+        .plot svg {
+            position: absolute;
+            inset: 0;
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        .grid {
+            stroke: color-mix(in srgb, var(--secondary-text-color) 22%, transparent);
+            vector-effect: non-scaling-stroke;
+        }
+        .series {
+            fill: none;
+            stroke: var(--primary-color);
+            stroke-width: 2;
+            stroke-linejoin: round;
+            stroke-linecap: round;
+            vector-effect: non-scaling-stroke;
+        }
+        /* Only the present value, before the recorder has an hour: a dot that shows. */
+        .series.lone {
+            stroke-width: 6;
+        }
+        .plot .look-legend {
+            top: 3px;
+            left: 3px;
+            gap: 4px;
+        }
+        .look-legend b {
+            font-weight: 500;
+            color: var(--primary-text-color);
+        }
+        .cursor {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            width: 1px;
+            margin-left: -0.5px;
+            background: var(--secondary-text-color);
+            opacity: 0.6;
+            pointer-events: none;
+        }
+        .point {
+            position: absolute;
+            box-sizing: border-box;
+            width: 10px;
+            height: 10px;
+            margin: -5px 0 0 -5px;
+            border: 2px solid var(--card-background-color, #fff);
+            border-radius: 50%;
+            background: var(--primary-color);
+            pointer-events: none;
+        }
+        .axis {
+            flex: none;
+            position: relative;
+            display: flex;
+            justify-content: space-between;
+            height: 18px;
+            font-size: 10.5px;
+            line-height: 18px;
+            white-space: nowrap;
+            color: var(--secondary-text-color);
+        }
+        .axis .middle {
+            position: absolute;
+            left: 50%;
+            transform: translateX(-50%);
+        }
+        .look-tip b {
+            font-weight: 600;
+        }
+        .look-tip > span {
+            display: flex;
+            justify-content: space-between;
+            gap: 12px;
+        }
+
+        /* Over a row of the list, as wide as its texts, which wrap when the card isn't. */
+        .row-tip {
+            width: max-content;
+            max-width: calc(100% - 8px);
+            white-space: normal;
+            overflow-wrap: anywhere;
+        }
+        .look-tip > span > :first-child {
+            flex: none;
+            color: var(--secondary-text-color);
+        }
+        .row-tip > span > :last-child {
+            text-align: end;
+        }
+
+        /* ---- Signal and noise ---- */
+
+        .levels {
+            display: flex;
+            justify-content: space-between;
+            gap: 12px;
+            font-size: 12px;
+            line-height: 16px;
+            color: var(--secondary-text-color);
+        }
+        .levels button {
+            border-radius: 4px;
+        }
+        .levels b {
+            font-weight: 400;
+            color: var(--primary-text-color);
+        }
+        .bar {
+            position: relative;
+            height: 8px;
+            margin-top: 4px;
+            border-radius: 4px;
+            background: color-mix(in srgb, var(--secondary-text-color) 14%, transparent);
+        }
+        /* From the noise to the signal, square at both ends, as each has a mark of its own there. */
+        .gap {
+            position: absolute;
+            inset-block: 0;
+            background: var(--primary-color);
+            transition:
+                left 0.6s ease-out,
+                width 0.6s ease-out;
+        }
+        .mark {
+            position: absolute;
+            top: -2px;
+            width: 2px;
+            height: 12px;
+            margin-left: -1px;
+            border-radius: 1px;
+            background: var(--primary-text-color);
+            transition: left 0.6s ease-out;
+        }
+
+        /* ---- The tabs ---- */
+
+        .tabs {
+            display: flex;
+            gap: 4px;
+            box-shadow: inset 0 -1px var(--divider-color);
+        }
+        .tabs button {
+            flex: 1 1 auto;
+            position: relative;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            min-width: 0;
+            padding: 6px 10px;
+            border-bottom: 2px solid transparent;
+            font-size: 13px;
+            line-height: 20px;
+            white-space: nowrap;
+            color: var(--secondary-text-color);
+        }
+        .tabs button.on {
+            color: var(--primary-color);
+            border-color: var(--primary-color);
+            font-weight: 500;
+        }
+        .tabs button:focus-visible {
+            outline-offset: -2px;
+        }
+        .tabs ha-icon {
+            flex: none;
+            display: flex;
+            --mdc-icon-size: 18px;
+        }
+        /* Hidden, the name keeps its width to be measured by. The button's label names the tab. */
+        .tabs.show-icons .tab-name {
+            position: absolute;
+            visibility: hidden;
+            pointer-events: none;
+        }
+
+        .dot {
+            flex: none;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--disabled-text-color, #9e9e9e);
+        }
+        .dot.ok {
+            background: var(--success-color, #43a047);
+        }
+        .dot.error {
+            background: var(--error-color, #db4437);
+        }
+
+        /* ---- The list ---- */
+
+        /* It reaches past the rows' start too, where a row's lit area and focus ring are drawn. */
+        .card > .pane {
+            min-height: 0;
+            margin-inline-start: -6px;
+            padding-inline-start: 6px;
+        }
+        /* Level with the rows' texts at both ends of the list. */
+        .pane::-webkit-scrollbar-track {
+            margin-block: 6px;
+        }
+        .tabs + .pane {
+            margin-top: calc(4px - var(--gap));
+        }
+        .plane,
+        .feeder {
+            position: relative;
+            box-sizing: border-box;
+            width: 100%;
+            height: 32px;
+            font-size: 14px;
+            line-height: 20px;
+            white-space: nowrap;
+        }
+        .plane + .plane,
+        .feeder + .feeder {
+            border-top: 1px solid var(--divider-color);
+        }
+        .plane {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) auto 56px;
+            align-items: center;
+            gap: 12px;
+        }
+        .ident {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            min-width: 0;
+        }
+        .type {
+            font-size: 13px;
+            color: var(--secondary-text-color);
+        }
+        .position {
+            flex: none;
+            display: flex;
+            --mdc-icon-size: 14px;
+        }
+        .altitude {
+            font-size: 13px;
+        }
+        /* Heard without a position, as the card's figures count it apart. */
+        .nopos {
+            color: var(--secondary-text-color);
+        }
+        .signal {
+            height: 4px;
+            border-radius: 2px;
+            overflow: hidden;
+            background: color-mix(in srgb, var(--secondary-text-color) 14%, transparent);
+        }
+        .signal i {
+            display: block;
+            height: 100%;
+            background: var(--primary-color);
+            transition: width 0.6s ease-out;
+        }
+        .feeder {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .feeder-name {
+            flex: none;
+            max-width: 55%;
+        }
+        .feeder-value {
+            flex: 1 1 0;
+            text-align: end;
+            font-size: 13px;
+            color: var(--secondary-text-color);
+        }
+        /* The lit area, 4 px past the row's texts and 2 px off the rules. */
+        .feeder::after {
+            content: "";
+            position: absolute;
+            inset: 2px -4px;
+            border-radius: 8px;
+            pointer-events: none;
+        }
+        .feeder:focus-visible {
+            outline: none;
+        }
+        .feeder:focus-visible::after {
+            outline: 2px solid var(--primary-color);
+        }
+
+        .message {
+            font-size: 13px;
+            line-height: 20px;
+            color: var(--secondary-text-color);
+        }
+        .pane .message {
+            padding: 6px 0;
+        }
+        ha-card > .message {
+            padding: 16px;
+        }
+
+        /* ---- The line and the whole card over it ---- */
+
+        .look-line {
+            cursor: pointer;
+        }
+        .look-line:focus-visible {
+            outline: 2px solid var(--primary-color);
+            outline-offset: -2px;
+            border-radius: var(--ha-card-border-radius, 12px);
+        }
+        .look-line-rest .error {
+            color: var(--primary-text-color);
+        }
+        .look-line-rest .error ha-icon,
+        .look-line-rest ha-icon.error {
+            color: var(--error-color, #db4437);
+        }
+
+        /* As wide as the card and as high as the window lets it be. */
+        .look-dialog {
+            padding: 0;
+            max-width: none;
+            max-height: calc(100dvh - 16px);
+            overflow: auto;
+        }
+        .look-dialog > * {
+            flex: none;
+            width: 100%;
+        }
+        /* The dialog is its card's frame. Set on the card, as the dialog's own background reads the same variable. */
+        :host([in-dialog]) ha-card {
+            --ha-card-border-width: 0;
+            --ha-card-box-shadow: none;
+            --ha-card-background: transparent;
+        }
+
+        /* ---- Narrower cards. A container query measures the card inside its border. ---- */
+
+        /* Under 400 px. */
+        @container adsb-receiver (max-width: 397px) {
+            .card {
+                --pad: 12px;
+            }
+            /* The narrower padding leaves 4 px before the bar, so a row's lit area and focus ring reach 2 px less. */
+            .feeder::after {
+                inset: 2px -2px;
+            }
+        }
+        /* Under 370 px the range's tile has no room for its minutes, which its tooltip keeps. */
+        @container adsb-receiver (max-width: 367px) {
+            .range-window {
+                display: none;
+            }
+        }
+        /* Under 310 px. */
+        @container adsb-receiver (max-width: 307px) {
+            .tile {
+                padding: 8px 6px;
+            }
+            .tile-value {
+                font-size: 18px;
+            }
+            .plane {
+                grid-template-columns: minmax(0, 1fr) auto 32px;
+            }
+        }
+
+        @media (hover: hover) {
+            .close:hover {
+                color: var(--primary-text-color);
+                background: color-mix(in srgb, var(--secondary-text-color) 12%, transparent);
+            }
+            .tile:hover,
+            .feeder:hover::after,
+            .look-line:hover {
+                background: color-mix(in srgb, var(--secondary-text-color) 12%, transparent);
+            }
+            .levels button:hover,
+            .tabs button:not(.on):hover {
+                color: var(--primary-text-color);
+            }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .gap,
+            .mark,
+            .signal i {
+                transition: none;
+            }
+        }
+    `
+];
+
 // src/adsb-receiver-card.ts
-var HOUR = 36e5;
-var CURVE = { width: 360, height: 34 };
-var SMALL_CURVE = { width: 90, height: 32 };
+var MINUTE = 6e4;
+var HOUR = 60 * MINUTE;
+var CURVE = { width: 360, height: 40 };
 var CURVE_GRID = [0.25, 0.5, 0.75];
-var TABS_PX = 32;
-var LEAST_PX = 376;
-var px = (value) => parseFloat(value) || 0;
+var LEAST_TOP = 4;
+var TAB_ICONS = { aircraft: "mdi:airplane", feeders: "mdi:upload-network-outline" };
+var TAB_PAD_PX = 20;
+var TAB_ICON_PX = 18;
+var TAB_PART_GAP_PX = 6;
+var TAB_GAP_PX = 4;
+var BOLD_ROOM = 1.06;
+var SLACK_PX2 = 0.01;
+var TIP_EDGE_PX = 4;
+var LINE_OPTIONS = ["layout", "grid_options", "layout_options", "visibility"];
 var AdsbReceiverCard = class extends i4 {
   constructor() {
-    super();
+    super(...arguments);
     this.history = [];
     this.historyLoaded = false;
     this.aircraftFailed = false;
-    this.clock = Date.now();
-    this.aircraftReadAt = 0;
+    this.lineFit = { rest: "words", label: true };
+    this.tabsShow = "both";
     this.aircraftReading = false;
-    this.filled = 0;
-    this.resizes = typeof ResizeObserver === "undefined" ? void 0 : new ResizeObserver(() => this.measureSoon());
-    /**
-     * Has a held card's top fade start under the list's column heads while they are stuck at the top of the pane, rather
-     * than fade them. Stuck, the heads' top is at the pane's, or above it once the list's end pushes them up.
-     */
-    this.placeTopFade = () => {
-      const pane = this.renderRoot.querySelector("ha-card > .pane");
-      if (!pane) {
+    this.resizes = typeof ResizeObserver === "undefined" ? void 0 : new ResizeObserver(() => this.measure());
+    // ---- The popup over a row ----
+    /** A mouse shows the popup of the row under it. A touch shows an aircraft's until the next touch, and opens a feeder. */
+    this.pointAtRow = (event) => {
+      const touch = event.pointerType === "touch";
+      if (touch && event.type !== "pointerdown") {
         return;
       }
-      const head = pane.closest("ha-card.held") ? pane.querySelector(".plane-head")?.getBoundingClientRect() : void 0;
-      const top = pane.getBoundingClientRect().top;
-      const covered = head && head.top <= top + 0.5 ? Math.max(0, head.bottom - top) : 0;
-      if (covered > 0) {
-        pane.style.setProperty("--fade-top-offset", `${covered}px`);
-      } else {
-        pane.style.removeProperty("--fade-top-offset");
+      const pane = event.currentTarget;
+      const row = event.target.closest(touch ? ".plane" : ".plane, .feeder");
+      if (!row) {
+        this.leaveRow();
+        return;
+      }
+      const card = pane.parentElement.getBoundingClientRect();
+      const box = row.getBoundingClientRect();
+      this.row = {
+        index: [...pane.children].indexOf(row),
+        x: event.clientX - card.left,
+        top: box.top - card.top,
+        bottom: box.bottom - card.top
+      };
+      if (touch) {
+        window.addEventListener("pointerdown", this.touchElsewhere, true);
       }
     };
-    new ScrollFade(
-      this,
-      () => this.heightStyle() ? this.renderRoot.querySelectorAll("ha-card > .pane") : [],
-      () => scrollIndicator(this.config ?? {}, DEFAULT_SCROLL_INDICATOR)
-    );
+    this.leaveRow = () => {
+      this.row = void 0;
+      window.removeEventListener("pointerdown", this.touchElsewhere, true);
+    };
+    this.touchElsewhere = (event) => {
+      if (!event.composedPath().includes(this.renderRoot.querySelector(".pane"))) {
+        this.leaveRow();
+      }
+    };
+    this.openWhole = () => {
+      const dialog = this.renderRoot.querySelector(".look-dialog");
+      if (!dialog || dialog.open || !this.config) {
+        return;
+      }
+      const inner = document.createElement("adsb-receiver-card");
+      inner.toggleAttribute("in-dialog", true);
+      inner.setConfig(
+        Object.fromEntries(Object.entries(this.config).filter(([key]) => !LINE_OPTIONS.includes(key)))
+      );
+      inner.hass = this.hass;
+      this.inner = inner;
+      dialog.replaceChildren(inner);
+      dialog.showModal();
+      this.place();
+      this.dialogResizes?.observe(dialog);
+      window.addEventListener("resize", this.place);
+      window.addEventListener("scroll", this.place, true);
+      void inner.updateComplete.then(this.place);
+    };
+    /** Over the card, where it stays through scrolls and resizes. */
+    this.place = () => {
+      const dialog = this.renderRoot.querySelector("dialog[open]");
+      const card = this.renderRoot.querySelector("ha-card");
+      if (dialog && card) {
+        placeDialog(dialog, card);
+      }
+    };
+    this.dialogResizes = typeof ResizeObserver === "undefined" ? void 0 : new ResizeObserver(this.place);
+    this.wholeClosed = () => {
+      this.stopFollowing();
+      this.renderRoot.querySelector(".look-dialog")?.replaceChildren();
+      this.inner = void 0;
+      this.renderRoot.querySelector(".look-line")?.focus();
+    };
+    /** A tap on the backdrop, outside the dialog's box, closes it. */
+    this.wholeClicked = (event) => {
+      const dialog = event.currentTarget;
+      const box = dialog.getBoundingClientRect();
+      const outside = event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom;
+      if (event.target === dialog && outside) {
+        dialog.close();
+      }
+    };
   }
   static getConfigElement() {
     return document.createElement("adsb-receiver-card-editor");
   }
   /** Offers the first receiver there is when the card is added from the picker. */
   static getStubConfig(hass) {
-    return { device: hass ? receiverDevices(hass)[0] ?? "" : "" };
+    return { device: hass ? receiverDevices(hass)[0] ?? "" : "", icon: "mdi:radar" };
   }
   setConfig(config) {
-    if (!config || typeof config.device !== "string" || !config.device) {
-      throw new Error(translate(browserLanguage(), "common.invalid_configuration"));
+    const fail = (key, values = {}) => {
+      throw new Error(fill(translate(browserLanguage(), `common.${key}`), values));
+    };
+    if (!config) {
+      fail("invalid_configuration");
     }
-    if (!validHeight(config)) {
-      throw new Error(translate(browserLanguage(), "common.invalid_height"));
+    const removed = removedOptions(config);
+    if (removed.length) {
+      fail("removed_options", { options: removed.join(", ") });
     }
-    if (!validRowStep(config)) {
-      throw new Error(translate(browserLanguage(), "common.invalid_row_step"));
+    if (typeof config.device !== "string" || !config.device) {
+      fail("invalid_configuration");
     }
-    if (!validScrollIndicator(config)) {
-      throw new Error(translate(browserLanguage(), "common.invalid_scroll_indicator"));
+    if (!LAYOUTS.includes(config.layout ?? "full")) {
+      fail("invalid_layout");
+    }
+    for (const [option, range] of [
+      ["chart_rows", CHART_ROWS],
+      ["list_rows", LIST_ROWS]
+    ]) {
+      if (!validRows(config[option], range)) {
+        fail("invalid_rows", { option, least: String(range.least), most: String(range.most) });
+      }
+    }
+    if (!validHeight(config.height)) {
+      fail("invalid_height");
     }
     if (this.config && this.config.device !== config.device) {
       this.aircraft = void 0;
       this.aircraftFailed = false;
       this.aircraftOf = config.device;
-      this.aircraftReadAt = 0;
+      this.stopList();
     }
-    this.config = { ...config, feeders: Array.isArray(config.feeders) ? config.feeders.filter((feeder) => !!feeder?.entity) : [] };
+    this.config = {
+      ...config,
+      // YAML reads a title such as 1090 as a number.
+      title: config.title === void 0 || config.title === null || config.title === "" ? void 0 : String(config.title),
+      feeders: Array.isArray(config.feeders) ? config.feeders.filter((feeder) => !!feeder?.entity) : []
+    };
   }
+  // ---- The height ----
+  /** In units of 50 px, for a masonry view. */
   getCardSize() {
-    return this.compact() ? 1 : heightCardSize(this.config ?? {}, 6 + Math.max(4, this.feederList().length), this.minimumHeight());
+    return Math.ceil(heightPx(this.config ?? {}, false) / 50);
   }
-  /**
-   * In a sections view the card takes a whole section by default. Below 9 columns, 214 px on a phone, its texts have too
-   * little room. Held, the compact layout is one row at any width.
-   */
+  /** The rows follow from the configuration, and a card wider than one section would only have more air in it. */
   getGridOptions() {
-    return { columns: 12, min_columns: 9, rows: "auto", min_rows: this.compact() ? 1 : gridMinRows(this.minimumHeight()) };
+    const rows = rowsOf(this.config ?? {});
+    return { columns: 12, min_columns: this.isLine() ? 6 : 9, max_columns: 12, rows, min_rows: rows, max_rows: rows };
   }
+  isLine() {
+    return this.config?.layout === "line";
+  }
+  // ---- The card's life ----
   /** The curve is read when the card comes on the page and every few minutes while it stays there. */
   connectedCallback() {
     super.connectedCallback();
-    this.timer = setInterval(() => void this.loadHistory(true), HISTORY_REFRESH_MS);
+    this.historyTimer = setInterval(() => void this.loadHistory(true), HISTORY_REFRESH_MS);
     void this.loadHistory(true);
-    if (this.shownPane() === "aircraft") {
-      this.clock = Date.now();
-    }
-    this.followPane();
+    this.requestUpdate();
   }
   disconnectedCallback() {
     super.disconnectedCallback();
-    clearInterval(this.timer);
+    clearInterval(this.historyTimer);
     this.stopList();
     this.resizes?.disconnect();
-    cancelAnimationFrame(this.frame ?? 0);
+    this.observed = void 0;
     this.hover = void 0;
+    this.leaveRow();
+    this.stopFollowing();
+    this.renderRoot.querySelector("dialog[open]")?.close();
   }
+  /** Home Assistant hands over a new `hass` at every change of any state, and few of them are the card's. */
   shouldUpdate(changed) {
     const previous = changed.get("hass");
-    if (!this.config || !this.hass || changed.size > 1 || !changed.has("hass") || !previous) {
-      return true;
-    }
-    if (previous.entities !== this.hass.entities || previous.devices !== this.hass.devices || previous.locale !== this.hass.locale || previous.language !== this.hass.language || previous.services !== this.hass.services || previous.formatEntityState !== this.hass.formatEntityState) {
-      return true;
-    }
-    return this.watched().some((id) => previous.states[id] !== this.hass?.states[id]);
-  }
-  /** A redraw while the aircraft are shown shows their ages as they are now, also the first one after they come back. */
-  willUpdate() {
-    if (this.shownPane() === "aircraft") {
-      this.clock = Date.now();
-    }
-    if (this.hover && !this.curveShown()) {
-      this.hover = void 0;
-    }
-  }
-  /** Whether the full layout draws its curve: a receiver that isn't unavailable, with its aircraft tracked sensor. */
-  curveShown() {
     const hass = this.hass;
-    if (!hass || !this.config || this.compact() || !hass.devices?.[this.config.device]) {
-      return false;
+    if (!this.config || !hass || !previous || [...changed.keys()].some((key) => key !== "hass")) {
+      return true;
     }
-    const sensors = receiverSensors(hass, this.config.device);
-    return !!sensors.aircraft_tracked && receiverStatus(hass, sensors) !== "unavailable";
-  }
-  updated() {
-    void this.loadHistory(false);
-    this.followPane();
-    this.placeTopFade();
-    if (!this.isConnected) {
-      return;
-    }
-    const card = this.renderRoot.querySelector("ha-card");
-    if (card) {
-      this.resizes?.observe(card);
-    }
-    this.measureSoon();
-  }
-  measureSoon() {
-    cancelAnimationFrame(this.frame ?? 0);
-    this.frame = requestAnimationFrame(() => this.fillRows());
-  }
-  /**
-   * In a sections view whose rows are left automatic, the card takes the whole rows its content needs, or the half rows
-   * with `row_step: half`, so the cards under it stay on the rows, up to the limit of a card that grows up to one. The
-   * room left over goes under the pane, in the compact layout around its row, so the fixed part and the tabs stay where
-   * they are when the other tab is picked. Held to a height, the room the pane doesn't need stays at its bottom too.
-   */
-  fillRows() {
-    const card = this.renderRoot.querySelector("ha-card");
-    if (!card || !card.clientWidth) {
-      return;
-    }
-    const scale = drawnScale(card);
-    const limit = fillLimit(this.sizing(), this.layout, this.minimumHeight());
-    if (!limit || card.classList.contains("message")) {
-      if (this.filled) this.filled = 0;
-      return;
-    }
-    const parts = card.querySelectorAll(
-      ":scope > .top, :scope > .figures, :scope > .curve, :scope > .meter, :scope > .tabs, :scope > .pane, :scope > .row"
-    );
-    const last = parts[parts.length - 1];
-    if (!last) {
-      return;
-    }
-    const style = getComputedStyle(card);
-    const lastStyle = getComputedStyle(last);
-    const inner = last.classList.contains("pane") ? last.lastElementChild : null;
-    const end = inner ? (inner.getBoundingClientRect().bottom - card.getBoundingClientRect().top) / scale + last.scrollTop + px(lastStyle.paddingBottom) : (last.getBoundingClientRect().bottom - card.getBoundingClientRect().top) / scale;
-    const content = end + px(lastStyle.marginBottom) + px(style.paddingBottom) + px(style.borderBottomWidth);
-    const filled = filledHeight(content, this.sizing(), limit);
-    if (filled !== this.filled) {
-      this.filled = filled;
-    }
-  }
-  /** The card's inline style: the height it is held to, or the rows it fills up to any limit. */
-  cardStyle() {
-    return filledStyle(this.sizing(), this.layout, this.minimumHeight(), this.filled);
+    return previous.entities !== hass.entities || previous.devices !== hass.devices || previous.locale !== hass.locale || previous.language !== hass.language || previous.services !== hass.services || previous.formatEntityState !== hass.formatEntityState || this.watched().some((id) => previous.states[id] !== hass.states[id]);
   }
   watched() {
-    if (!this.hass || !this.config) {
+    const feeders = this.feederList().flatMap((feeder) => [feeder.entity, feeder.detail]);
+    return [...Object.values(this.sensors()), ...feeders].filter((id) => !!id);
+  }
+  updated(changed) {
+    if (this.inner && changed.has("hass")) {
+      this.inner.hass = this.hass;
+    }
+    void this.loadHistory(false);
+    this.followPane();
+    const card = this.renderRoot.querySelector("ha-card") ?? void 0;
+    if (this.isConnected && card !== this.observed) {
+      this.resizes?.disconnect();
+      if (card) {
+        this.resizes?.observe(card);
+      }
+      this.observed = card;
+    }
+    this.measure();
+  }
+  measure() {
+    if (this.isLine()) {
+      const fit = measureLine(this.renderRoot, this.lineFit);
+      if (fit.rest !== this.lineFit.rest) {
+        this.lineFit = fit;
+      }
+      return;
+    }
+    markBar(this, this.renderRoot.querySelector(".pane"));
+    this.measureTabs();
+    this.placeRowTip();
+  }
+  /**
+   * Picks what the tabs show, from widths measured whatever they show now: a name stays measurable while hidden, and the
+   * chosen tab's bolder name is counted for every tab, so choosing one never changes what they show.
+   */
+  measureTabs() {
+    const tabs = this.renderRoot.querySelector(".tabs");
+    if (!tabs) {
+      return;
+    }
+    const buttons = [...tabs.querySelectorAll("button")].map((button) => {
+      const others = [...button.querySelectorAll(".count, .dot")];
+      return {
+        name: button.querySelector(".tab-name").getBoundingClientRect().width * BOLD_ROOM,
+        rest: TAB_PAD_PX + others.reduce((sum, part) => sum + TAB_PART_GAP_PX + part.getBoundingClientRect().width, 0)
+      };
+    });
+    const names = buttons.reduce((sum, { name, rest }) => sum + name + rest, (buttons.length - 1) * TAB_GAP_PX);
+    const room = tabs.clientWidth + SLACK_PX2;
+    const show = names + buttons.length * (TAB_ICON_PX + TAB_PART_GAP_PX) <= room ? "both" : names <= room ? "names" : "icons";
+    if (show !== this.tabsShow) {
+      this.tabsShow = show;
+    }
+  }
+  // ---- The data ----
+  sensors() {
+    return this.hass && this.config ? receiverSensors(this.hass, this.config.device) : {};
+  }
+  /**
+   * The feeders' rows: those added in the integration, then the card's own. Kept until the registries or the
+   * configuration change, as finding them reads every entity, and shouldUpdate asks on every state change in the house.
+   */
+  feederList() {
+    if (!this.config) {
       return [];
     }
-    const feeders = this.feederList().flatMap((feeder) => [feeder.entity, feeder.detail ?? ""]);
-    return [...Object.values(receiverSensors(this.hass, this.config.device)), ...feeders].filter((id) => !!id);
+    const cached = this.feederCache;
+    if (cached?.config === this.config && cached.entities === this.hass?.entities && cached.devices === this.hass?.devices) {
+      return cached.rows;
+    }
+    const rows = feederRows(this.hass, this.config);
+    this.feederCache = { config: this.config, entities: this.hass?.entities, devices: this.hass?.devices, rows };
+    return rows;
+  }
+  /** The feeders that are down, unavailable or missing. */
+  feedersDown() {
+    return this.feederList().filter((feeder) => feederState(this.hass?.states[feeder.entity]) === "error");
   }
   /** Reads the curve again when `again`, otherwise only when its sensor has changed since the last read. */
   async loadHistory(again) {
     const hass = this.hass;
-    const id = hass && this.config ? receiverSensors(hass, this.config.device).aircraft_tracked : void 0;
+    const id = this.sensors().aircraft_tracked;
     if (!hass || !id || !again && this.historyOf === id) {
       return;
     }
@@ -1619,245 +2781,19 @@ var AdsbReceiverCard = class extends i4 {
       console.warn("adsb-receiver-card: could not read the history of", id, error);
     }
   }
-  render() {
-    if (!this.hass || !this.config) {
-      return A;
-    }
-    const sensors = receiverSensors(this.hass, this.config.device);
-    if (!this.hass.devices?.[this.config.device] || !Object.keys(sensors).length) {
-      return b2`<ha-card class="message" style=${this.heightStyle()}>${this.text("common.no_receiver")}</ha-card>`;
-    }
-    const status = receiverStatus(this.hass, sensors);
-    return this.compact() ? this.compactCard(sensors, status) : this.fullCard(sensors, status);
-  }
-  /**
-   * The full layout: a fixed part with the receiver, its figures, the curve and the meter, and under it a pane with the
-   * aircraft heard or the other feeders, under tabs when it has both (see `shownPane`). Held to a height, only the pane
-   * scrolls.
-   */
-  fullCard(sensors, status) {
-    const device = this.hass?.devices?.[this.config?.device ?? ""];
-    const version = device?.sw_version ? [device.manufacturer, device.sw_version].filter(Boolean).join(" ") : "";
-    const available = status !== "unavailable";
-    const name = receiverName(this.hass, this.config);
-    const statusText = this.text(`status.${status}`);
-    const line = available ? [statusText, ...this.rates(sensors)] : [statusText];
-    const pane = this.shownPane();
-    return b2`
-            <ha-card class="full ${status} ${this.held() ? "held" : ""} ${this.filled ? "filled" : ""}" style=${this.cardStyle()}>
-                <div class="top">
-                    ${this.icon()}
-                    <div class="who">
-                        <div class="first">
-                            <span class="name" title=${name}>${name}</span>
-                            ${version ? b2`<span class="version" title=${version}>${version}</span>` : A}
-                        </div>
-                        <div class="line" title=${line.join(" \xB7 ")}>
-                            <span class="status">${statusText}</span
-                            >${line.slice(1).map((part) => b2` · <span class="piece">${part}</span>`)}
-                        </div>
-                    </div>
-                </div>
-                ${available ? b2`
-                              <div class="figures">
-                                  ${this.figure(sensors.aircraft_tracked, "figures.tracked")}
-                                  ${this.figure(sensors.aircraft_with_position, "figures.with_position")}
-                                  ${this.figure(sensors.max_range, "figures.range", true, { minutes: formatNumber(RANGE_MINUTES, this.numberFormat(), 0) })}
-                              </div>
-                              ${this.curve(sensors)} ${this.meter(sensors)}
-                          ` : A}
-                ${pane ? b2`${this.panes().length > 1 ? this.tabs(sensors) : A}
-                              <div class="pane ${this.panes().length > 1 ? "" : "alone"}" @scroll=${this.placeTopFade}>
-                                  ${pane === "aircraft" ? this.planes() : this.feeders()}
-                              </div>` : A}
-            </ha-card>
-        `;
-  }
-  compactCard(sensors, status) {
-    const available = status !== "unavailable";
-    const line = [
-      `${this.number(sensors.aircraft_tracked)} ${this.text("figures.tracked")}`,
-      `${this.number(sensors.aircraft_with_position)} ${this.text("figures.with_position")}`,
-      this.rates(sensors)[0]
-    ];
-    const name = receiverName(this.hass, this.config);
-    const statusText = this.text(`status.${status}`);
-    return b2`
-            <ha-card class="compact ${status} ${this.held() ? "held" : ""}" style=${this.cardStyle()}>
-                <button class="row" @click=${() => this.moreInfo(sensors.aircraft_tracked ?? sensors.positions_per_minute)}>
-                    ${this.icon()}
-                    <div class="who">
-                        <div class="name" title="${name} ${statusText}">${name} <span class="status">${statusText}</span></div>
-                        ${available ? b2`<div class="line" title=${line.join(", ")}>${this.pieces(line)}</div>` : A}
-                    </div>
-                    ${available ? this.smallCurve(sensors) : A}
-                </button>
-            </ha-card>
-        `;
-  }
-  /** The panes the card has: the aircraft with ADS-B Live's action while the receiver is available, the feeders when set. */
-  panes() {
-    return [...this.listShown() ? ["aircraft"] : [], ...this.feederList().length ? ["feeders"] : []];
-  }
-  /**
-   * The pane shown: the one picked from its tab, or else the feeders while one of them has a problem, and the aircraft
-   * otherwise.
-   */
-  shownPane() {
-    const panes = this.panes();
-    if (this.picked && panes.includes(this.picked)) {
-      return this.picked;
-    }
-    return panes.includes("feeders") && this.feederProblem() ? "feeders" : panes[0];
-  }
-  /** Whether a feeder is down, unavailable or missing. A state that says neither up nor down is no problem. */
-  feederProblem() {
-    return this.feederList().some((feeder) => {
-      const entity = this.hass?.states[feeder.entity];
-      return !entity || entity.state === "unavailable" || feederState(entity) === "error";
-    });
-  }
-  tabs(sensors) {
-    const shown = this.shownPane();
-    const tab = (pane, label, count, problem = false) => b2`
-            <button
-                class="tab ${shown === pane ? "on" : ""}"
-                role="tab"
-                aria-selected=${shown === pane ? "true" : "false"}
-                @click=${() => this.picked = pane}
-            >
-                ${label}<span class="count">${count}</span>${problem ? b2`<span
-                              class="problem"
-                              role="img"
-                              aria-label=${this.text("feeders.problem")}
-                              title=${this.text("feeders.problem")}
-                          ></span>` : A}
-            </button>
-        `;
-    const title = this.text("list.title");
-    return b2`
-            <div class="tabs" role="tablist">
-                ${this.panes().map(
-      (pane) => pane === "aircraft" ? tab(
-        pane,
-        b2`<span class="label long" title=${title}>${title}</span
-                                  ><span class="label short" title=${title}>${this.text("list.title_short")}</span>`,
-        this.aircraftCount(sensors)
-      ) : tab(
-        pane,
-        b2`<span class="label" title=${this.text("feeders.title")}>${this.text("feeders.title")}</span>`,
-        formatNumber(this.feederList().length, this.numberFormat(), 0),
-        this.feederProblem()
-      )
-    )}
-            </div>
-        `;
-  }
-  /**
-   * The aircraft's count: the rows of the list while it is shown and read, so the tab never disagrees with the rows under
-   * it, and the aircraft tracked otherwise, as the list isn't read then.
-   */
-  aircraftCount(sensors) {
-    return this.shownPane() === "aircraft" && this.aircraft ? formatNumber(this.aircraft.aircraft.length, this.numberFormat(), 0) : this.number(sensors.aircraft_tracked);
-  }
-  /**
-   * The feeders' rows: those added in the integration, then the card's own. Kept until the registries or the
-   * configuration change, as finding them reads every entity, and shouldUpdate asks on every state change in the house.
-   */
-  feederList() {
-    if (!this.config) {
-      return [];
-    }
-    const cached = this.feederCache;
-    if (cached?.config === this.config && cached.entities === this.hass?.entities && cached.devices === this.hass?.devices) {
-      return cached.rows;
-    }
-    const rows = feederRows(this.hass, this.config);
-    this.feederCache = { config: this.config, entities: this.hass?.entities, devices: this.hass?.devices, rows };
-    return rows;
-  }
-  feeders() {
-    return b2`${this.feederList().map((feeder) => this.feeder(feeder))}`;
-  }
-  /** Whether the aircraft can be on the card: the full layout of a receiver that isn't unavailable, with ADS-B Live's action. */
-  listShown() {
+  /** Whether the aircraft are on the card and can be read: shown, with ADS-B Live's action, of a receiver that answers. */
+  aircraftRead() {
     const hass = this.hass;
-    if (!hass || !this.config || this.compact() || !hasReceiverAircraft(hass) || !hass.devices?.[this.config.device]) {
-      return false;
-    }
-    const sensors = receiverSensors(hass, this.config.device);
-    return Object.keys(sensors).length > 0 && receiverStatus(hass, sensors) !== "unavailable";
+    return !!hass && this.isConnected && !this.isLine() && this.shownPane() === "aircraft" && hasReceiverAircraft(hass) && receiverStatus(hass, this.sensors()) !== "unavailable";
   }
-  planes() {
-    if (!this.aircraft) {
-      return this.aircraftFailed ? b2`<div class="message" title=${this.text("list.failed")}>${this.text("list.failed")}</div>` : A;
-    }
-    if (!this.aircraft.aircraft.length) {
-      return b2`<div class="message" title=${this.text("list.empty")}>${this.text("list.empty")}</div>`;
-    }
-    const unit = this.aircraft.altitude_unit;
-    return b2`
-            <div class="planes">
-                <div class="plane-head">
-                    ${["list.name_type", "list.altitude", "list.signal"].map((key) => b2`<span title=${this.text(key)}>${this.text(key)}</span>`)}
-                </div>
-                ${byHeard(this.aircraft.aircraft).map((plane) => this.plane(plane, unit))}
-            </div>
-        `;
-  }
-  plane(plane, unit) {
-    const format = this.numberFormat();
-    const altitude = plane.on_ground ? this.text("list.ground") : plane.altitude === void 0 ? "\u2013" : `${formatNumber(plane.altitude, format, 0)} ${unit}`;
-    const position = this.text(plane.position ? "list.located" : "list.not_located");
-    const ago = heardAgo(plane.heard, this.clock);
-    const sub = [
-      plane.speed_kmh === void 0 ? "" : this.text("list.speed", { value: formatNumber(plane.speed_kmh, format, 0) }),
-      ago ? this.text(`list.${ago.unit}`, { value: formatNumber(ago.value, format, 0) }) : ""
-    ].filter(Boolean);
-    return b2`
-            <div class="plane ${plane.position ? "" : "nopos"}">
-                <span class="id"
-                    ><span class="ident" title=${[plane.name, plane.type].filter(Boolean).join(" ")}
-                        ><span class="callsign">${plane.name}</span
-                        >${plane.type ? b2` <span class="type">${plane.type}</span>` : A}</span
-                    ><ha-icon
-                        class="position"
-                        icon=${plane.position ? "mdi:crosshairs-gps" : "mdi:crosshairs-question"}
-                        role="img"
-                        aria-label=${position}
-                        title=${position}
-                    ></ha-icon
-                ></span>
-                <span class="sub" title=${sub.join(" \xB7 ")}
-                    >${sub.map((part, index) => b2`${index ? " \xB7 " : ""}<span class="piece">${part}</span>`)}</span
-                >
-                <span class="altitude">${altitude}</span>
-                <span class="signal"
-                    >${plane.rssi === void 0 ? A : b2`<i style="width: ${Number(meterPlace(plane.rssi).toFixed(1))}%"></i>`}</span
-                >
-            </div>
-        `;
-  }
-  /** Reads the aircraft while they are shown on a card on the page, and stops when they aren't. */
+  /** Reads the aircraft now and every AIRCRAFT_REFRESH_MS while they are shown, and stops when they aren't. */
   followPane() {
-    if (this.isConnected && this.shownPane() === "aircraft") {
-      if (!this.listTimer) {
-        this.startList();
-      }
-    } else {
+    if (!this.aircraftRead()) {
       this.stopList();
+    } else if (!this.listTimer) {
+      void this.loadAircraft();
+      this.listTimer = setInterval(() => void this.loadAircraft(), AIRCRAFT_REFRESH_MS);
     }
-  }
-  /** Reads the list now and every AIRCRAFT_REFRESH_MS, and moves its ages on every second. */
-  startList() {
-    this.stopList();
-    void this.loadAircraft();
-    this.listTimer = setInterval(() => {
-      this.clock = Date.now();
-      if (this.clock - this.aircraftReadAt >= AIRCRAFT_REFRESH_MS) {
-        void this.loadAircraft();
-      }
-    }, 1e3);
   }
   stopList() {
     clearInterval(this.listTimer);
@@ -1866,16 +2802,11 @@ var AdsbReceiverCard = class extends i4 {
   async loadAircraft() {
     const hass = this.hass;
     const device = this.config?.device;
-    if (!hass || !device || this.aircraftReading || !this.listShown()) {
+    if (!hass || !device || this.aircraftReading) {
       return;
     }
-    if (this.aircraftOf !== device) {
-      this.aircraft = void 0;
-      this.aircraftFailed = false;
-      this.aircraftOf = device;
-    }
+    this.aircraftOf = device;
     this.aircraftReading = true;
-    this.aircraftReadAt = Date.now();
     try {
       const answer = await fetchReceiverAircraft(hass, device);
       if (this.aircraftOf === device) {
@@ -1890,190 +2821,448 @@ var AdsbReceiverCard = class extends i4 {
     } finally {
       this.aircraftReading = false;
     }
-  }
-  /** The compact layout is held only by a sections view's rows, which it fills with its one row at any width. */
-  heightStyle() {
-    return heightStyle(this.sizing(), this.layout, this.minimumHeight());
-  }
-  /** The config's sizing, which in the compact layout leaves out the height mode, as only a sections view's rows hold it. */
-  sizing() {
-    const config = this.config ?? {};
-    return this.compact() ? { grid_options: config.grid_options, layout_options: config.layout_options, row_step: config.row_step } : config;
-  }
-  held() {
-    return this.heightStyle() !== "";
-  }
-  /**
-   * The lowest the full layout is held to, in pixels, at any width. The texts above the scroller keep to one line then.
-   */
-  minimumHeight() {
-    if (this.compact()) {
-      return 0;
+    if (this.aircraftOf !== device && this.aircraftRead()) {
+      void this.loadAircraft();
     }
-    return LEAST_PX - (this.feederList().length ? 0 : TABS_PX);
   }
-  /** Parts of a sentence, each kept whole, so a number never wraps away from its unit. */
-  pieces(parts) {
-    return parts.map((part, index) => b2`${index ? ", " : ""}<span class="piece">${part}</span>`);
+  // ---- Drawing ----
+  render() {
+    const { config, hass } = this;
+    if (!hass || !config) {
+      return A;
+    }
+    const sensors = this.sensors();
+    const status = receiverStatus(hass, sensors);
+    const height = heightPx(config, this.layout === "grid");
+    const card = (content) => b2`<ha-card class=${status} style="height: ${height}px">${content}</ha-card>`;
+    if (!hass.devices?.[config.device] || !Object.keys(sensors).length) {
+      return card(b2`<div class="message">${this.text("common.no_receiver")}</div>`);
+    }
+    if (this.isLine()) {
+      return b2`${card(this.line(sensors, status))}
+                <dialog
+                    class="look-dialog"
+                    aria-label=${receiverName(hass, config)}
+                    @close=${this.wholeClosed}
+                    @click=${this.wholeClicked}
+                ></dialog>`;
+    }
+    const gap = gapOf(config, height);
+    return card(
+      b2`<div class="card" style="--gap: ${gap}px; gap: ${gap}px">
+                ${this.header(sensors, status)} ${shows(config, "show_figures") ? this.figures(sensors) : A}
+                ${shows(config, "show_curve") ? this.curve(sensors) : A}
+                ${shows(config, "show_meter") ? this.meter(sensors) : A} ${hasList(config) ? this.list(sensors) : A}
+                ${this.rowTip()}
+            </div>`
+    );
   }
-  icon() {
-    return b2`<div class="icon"><ha-icon icon="mdi:radar"></ha-icon></div>`;
+  header(sensors, status) {
+    const { config, hass } = this;
+    const title = receiverName(hass, config);
+    const news = this.news(sensors, status);
+    const sub = b2`<div class="look-sub cut" title=${news}>${news}</div>`;
+    const titled = hasTitle(config);
+    return b2`<div>
+            <div class="look-header">
+                ${config.icon ? b2`<div class="look-disc"><ha-icon .icon=${config.icon}></ha-icon></div>` : A}
+                ${titled ? b2`<span class="look-title" title=${title}>${title}</span>` : sub}
+                <span class="pill">${this.text(`status.${status}`)}</span>
+                ${this.hasAttribute("in-dialog") ? b2`<button
+                              class="close"
+                              title=${this.text("common.close")}
+                              aria-label=${this.text("common.close")}
+                              @click=${() => this.closest("dialog")?.close()}
+                          >
+                              <ha-icon icon="mdi:close"></ha-icon>
+                          </button>` : A}
+            </div>
+            ${titled ? sub : A}
+        </div>`;
   }
-  /** Messages per second and positions per minute, as a sentence's parts. */
-  rates(sensors) {
+  /** What comes in from the receiver, or when it last heard an aircraft while it tracks none. */
+  news(sensors, status) {
+    if (status === "unavailable") {
+      return this.text("unavailable");
+    }
+    const silence = this.silence(sensors);
+    if (silence) {
+      return silence;
+    }
     const positions = valueOf(this.hass, sensors.positions_per_minute);
     return [
       this.text("rates.messages", { value: this.number(sensors.messages_per_second) }),
       this.text(positions === 1 ? "rates.positions_one" : "rates.positions", { value: this.number(sensors.positions_per_minute) })
-    ];
+    ].join(" \xB7 ");
   }
-  figure(entityId, label, withUnit = false, values = {}) {
-    const unit = withUnit && entityId ? this.hass?.states[entityId]?.attributes.unit_of_measurement : void 0;
-    const text = this.text(label, values);
-    return b2`
-            <button class="figure" @click=${() => this.moreInfo(entityId)}>
-                <span class="value">${this.number(entityId)}${unit ? b2` <span class="unit">${unit}</span>` : A}</span>
-                <span class="label" title=${text}>${text}</span>
-            </button>
-        `;
-  }
-  curve(sensors) {
-    if (!sensors.aircraft_tracked) {
-      return A;
+  /** When an aircraft was last heard, once the recorder has answered, or nothing while one is tracked. */
+  silence(sensors) {
+    const id = sensors.aircraft_tracked;
+    if (!id || valueOf(this.hass, id) !== 0 || !this.historyLoaded) {
+      return void 0;
     }
-    const { path, peak, lone, points, max, start, now } = this.curvePath(sensors.aircraft_tracked, CURVE);
-    const hover = this.hover;
-    const past = this.text("curve.past", { hours: formatNumber(HISTORY_HOURS, this.numberFormat(), 0) });
-    const peakText = peak > 0 ? this.text("curve.peak", { value: formatNumber(peak, this.numberFormat(), 0) }) : "";
-    return b2`
-            <button
-                class="curve"
-                @click=${() => this.moreInfo(sensors.aircraft_tracked)}
-                @pointermove=${(event) => this.pointAt(event, points, start, now, max)}
-                @pointerleave=${() => this.hover = void 0}
+    const heard = lastHeard(this.history, Date.parse(this.hass.states[id].last_changed));
+    if (heard === null) {
+      return this.text("quiet.nothing", { hours: this.whole(HISTORY_HOURS) });
+    }
+    const ago = Math.max(Date.now() - heard, MINUTE);
+    return ago < HOUR ? this.text("quiet.minutes", { value: this.whole(Math.floor(ago / MINUTE)) }) : this.text("quiet.hours", { value: this.whole(Math.floor(ago / HOUR)) });
+  }
+  figures(sensors) {
+    const tile = (entityId, name, unit = "", minutes = "") => {
+      const label = this.text(`figures.${name}`);
+      const shown = this.number(entityId);
+      return b2`<button
+                class="tile"
+                title=${[label, minutes].filter(Boolean).join(" ")}
+                ?disabled=${!entityId}
+                @click=${() => this.moreInfo(entityId)}
             >
-                <span class="plot">
-                    <svg viewBox="0 0 ${CURVE.width} ${CURVE.height}" preserveAspectRatio="none" aria-hidden="true">
-                        ${CURVE_GRID.map(
-      (at) => w`<line class="grid" x1=${CURVE.width * at} x2=${CURVE.width * at} y1="0" y2=${CURVE.height}></line>`
+                <span class="cut tile-name">${label}${minutes ? b2`<span class="range-window"> ${minutes}</span>` : A}</span>
+                <span class="cut tile-value">${shown}${unit && shown !== "\u2013" ? b2`<span class="unit"> ${unit}</span>` : A}</span>
+            </button>`;
+    };
+    const range = sensors.max_range;
+    return b2`<div class="figures">
+            ${tile(sensors.aircraft_tracked, "tracked")} ${tile(sensors.aircraft_with_position, "with_position")}
+            ${tile(
+      range,
+      "range",
+      String((range && this.hass.states[range]?.attributes.unit_of_measurement) ?? ""),
+      this.text("figures.range_window", { minutes: this.whole(RANGE_MINUTES) })
     )}
-                        <line class="grid" x1="0" x2=${CURVE.width} y1=${CURVE.height / 2} y2=${CURVE.height / 2}></line>
-                        <path class=${lone ? "lone" : ""} d=${path}></path>
-                    </svg>
-                    ${hover ? b2`<span class="dot" style="left: ${hover.x}%; top: ${hover.y}%"></span
-                                  ><span class="tip ${hover.x < 25 ? "start" : hover.x > 75 ? "end" : ""}" style="left: ${hover.x}%"
-                                      >${hover.text}</span
-                                  >` : A}
-                </span>
-                <span class="caption">
-                    <span title=${past}>${past}</span>
-                    <span title=${peakText}>${peakText}</span>
-                    <span title=${this.text("curve.now")}>${this.text("curve.now")}</span>
-                </span>
-            </button>
-        `;
+        </div>`;
   }
-  /** The curve's point nearest the pointer, as a dot on the line and a tooltip with its hour and value. */
-  pointAt(event, points, start, now, max) {
-    const plot = event.currentTarget.querySelector(".plot")?.getBoundingClientRect();
-    if (!plot || !plot.width || !points.length || now <= start) {
-      return;
-    }
-    const time = start + Math.min(Math.max((event.clientX - plot.left) / plot.width, 0), 1) * (now - start);
-    const point = points.reduce((best, one) => Math.abs(one.time - time) < Math.abs(best.time - time) ? one : best);
-    const format = this.numberFormat();
-    const value = formatNumber(point.value, format, Number.isInteger(point.value) ? 0 : 1);
-    const text = point.time >= now ? this.text("curve.point_now", { value }) : this.text("curve.point", {
-      time: new Intl.DateTimeFormat(this.language(), { hour: "numeric", minute: "2-digit" }).format(point.time - HOUR / 2),
-      value
-    });
-    const x2 = Number(((point.time - start) / (now - start) * 100).toFixed(1));
-    const y3 = Number(((1 - Math.min(Math.max(point.value, 0), max) / max) * 100).toFixed(1));
-    if (this.hover?.x !== x2 || this.hover.text !== text) {
-      this.hover = { x: x2, y: y3, text };
-    }
-  }
-  smallCurve(sensors) {
-    if (!sensors.aircraft_tracked) {
-      return A;
-    }
-    const { path, lone } = this.curvePath(sensors.aircraft_tracked, SMALL_CURVE);
-    return b2`
-            <svg class="small-curve" viewBox="0 0 ${SMALL_CURVE.width} ${SMALL_CURVE.height}" aria-hidden="true">
-                <path class=${lone ? "lone" : ""} d=${path}></path>
-            </svg>
-        `;
-  }
-  curvePath(entityId, box) {
+  // ---- The curve ----
+  curveOf(entityId) {
     const now = Date.now();
     const start = now - HISTORY_HOURS * HOUR;
-    const current = valueOf(this.hass, entityId);
-    if (!this.historyLoaded) {
-      return { path: "", peak: 0, lone: false, points: [], max: 4, start, now };
+    if (!this.historyLoaded || !entityId) {
+      return { path: "", peak: 0, lone: false, points: [], max: LEAST_TOP, start, now };
     }
+    const current = valueOf(this.hass, entityId);
     const points = curvePoints(this.history, start, now, current);
     const peak = peakOf(this.history, start, current);
-    const max = Math.max(peak, 4);
-    const inside = points.filter((point) => point.time >= start);
+    const max = Math.max(peak, LEAST_TOP);
     return {
-      path: linePath(points, start, now, box.width, box.height, max),
+      path: linePath(points, start, now, CURVE.width, CURVE.height, max),
       peak,
       lone: points.length === 1,
-      points: inside,
+      // The point before the start is only where the line comes from, never one to point at.
+      points: points.filter((point) => point.time >= start),
       max,
       start,
       now
     };
   }
-  /** Noise and signal on a line, with short names on a narrow card, and the bar between them. */
-  meter(sensors) {
-    const signal = valueOf(this.hass, sensors.signal);
-    const noise = valueOf(this.hass, sensors.noise);
-    const places = meter(signal, noise);
-    if (!places) {
-      return A;
-    }
-    const gap = places.signal === null ? null : { left: Math.min(places.noise, places.signal), width: Math.abs(places.signal - places.noise) };
-    const level = (key, entityId) => b2`<span class="long">${this.text(`meter.${key}`)}</span
-                ><span class="short">${this.text(`meter.${key}_short`)}</span> ${this.withUnit(entityId)}`;
-    const noiseText = `${this.text("meter.noise")} ${this.withUnit(sensors.noise)}`;
-    const signalText = signal === null ? this.text("meter.signal_unknown") : `${this.text("meter.signal")} ${this.withUnit(sensors.signal)}`;
-    return b2`
-            <div class="meter">
-                <div class="levels">
-                    <button title=${noiseText} @click=${() => this.moreInfo(sensors.noise)}>${level("noise", sensors.noise)}</button>
-                    <button title=${signalText} @click=${() => this.moreInfo(sensors.signal)}>
-                        ${signal === null ? this.text("meter.signal_unknown") : level("signal", sensors.signal)}
-                    </button>
-                </div>
-                <div class="bar">
-                    ${gap ? b2`<div class="gap" style="left:${gap.left}%;width:${gap.width}%"></div>` : A}
-                    <div class="mark noise" style="left:${places.noise}%"></div>
-                    ${places.signal === null ? A : b2`<div class="mark signal" style="left:${places.signal}%"></div>`}
-                </div>
+  curve(sensors) {
+    const curve = this.curveOf(sensors.aircraft_tracked);
+    const { path, peak, lone, max } = curve;
+    const hovered = this.hover === void 0 ? void 0 : nearest(curve.points, this.hover);
+    const x2 = hovered ? (hovered.time - curve.start) / (curve.now - curve.start) * 100 : 0;
+    const y3 = hovered ? (1 + (1 - Math.min(hovered.value, max) / max) * (CURVE.height - 2)) / CURVE.height * 100 : 0;
+    return b2`<div class="curve" style="--chart-rows: ${this.config?.chart_rows ?? CHART_ROWS.preferred}">
+            <div
+                class="plot look-plot"
+                tabindex="0"
+                role="img"
+                aria-label=${this.text("curve.label")}
+                @pointerdown=${(event) => this.pointAt(event, curve)}
+                @pointermove=${(event) => this.pointAt(event, curve)}
+                @pointerleave=${(event) => {
+      if (event.pointerType !== "touch") {
+        this.hover = void 0;
+      }
+    }}
+                @keydown=${(event) => this.moveAlong(event, curve.points)}
+                @blur=${() => this.hover = void 0}
+            >
+                <svg viewBox="0 0 ${CURVE.width} ${CURVE.height}" preserveAspectRatio="none" aria-hidden="true">
+                    ${CURVE_GRID.map(
+      (at) => w`<line class="grid" x1=${CURVE.width * at} x2=${CURVE.width * at} y1="0" y2=${CURVE.height}></line>`
+    )}
+                    <line class="grid" x1="0" x2=${CURVE.width} y1=${CURVE.height / 2} y2=${CURVE.height / 2}></line>
+                    <path class="series ${lone ? "lone" : ""}" d=${path}></path>
+                </svg>
+                ${peak > 0 ? b2`<div class="look-plate look-legend">${this.text("curve.peak")} <b>${this.whole(peak)}</b></div>` : A}
+                ${hovered ? b2`<i class="cursor" style="left: ${x2.toFixed(2)}%"></i
+                              ><i class="point" style="left: ${x2.toFixed(2)}%; top: ${y3.toFixed(2)}%"></i>` : A}
             </div>
-        `;
+            <div class="axis">
+                <span>${this.text("curve.past", { hours: this.whole(HISTORY_HOURS) })}</span>
+                <span class="middle">${this.text("curve.middle", { hours: this.whole(HISTORY_HOURS / 2) })}</span>
+                <span>${this.text("curve.now")}</span>
+            </div>
+            ${hovered ? this.tip(hovered, x2) : A}
+        </div>`;
+  }
+  /** The hour pointed at with its mean and maximum, or the present value. */
+  tip(point, x2) {
+    const place = x2 < 50 ? `left: calc(${x2.toFixed(2)}% + 12px)` : `right: calc(${(100 - x2).toFixed(2)}% + 12px)`;
+    const line = (key, value) => b2`<span><span>${this.text(`curve.${key}`)}</span><span>${this.oneDecimal(value)}</span></span>`;
+    const { hour } = point;
+    return b2`<div class="look-tip" style="${place}; top: 0" aria-hidden="true">
+            <b>${hour === void 0 ? this.text("curve.present") : `${this.clock(hour)}\u2013${this.clock(hour + HOUR)}`}</b>
+            ${hour === void 0 ? line("tracked", point.value) : b2`${line("mean", point.value)} ${point.max === void 0 ? A : line("most", point.max)}`}
+        </div>`;
+  }
+  pointAt(event, curve) {
+    const box = event.currentTarget.getBoundingClientRect();
+    if (box.width && curve.points.length) {
+      const share = Math.min(Math.max((event.clientX - box.left) / box.width, 0), 1);
+      this.hover = nearest(curve.points, curve.start + share * (curve.now - curve.start))?.time;
+    }
+  }
+  /** The arrow keys move along the curve's points, Home and End to their ends. */
+  moveAlong(event, points) {
+    const last = points.length - 1;
+    const at = this.hover === void 0 ? -1 : points.indexOf(nearest(points, this.hover));
+    const next = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: last }[event.key];
+    if (next !== void 0 && last >= 0) {
+      event.preventDefault();
+      this.hover = points[Math.min(Math.max(next, 0), last)].time;
+    }
+  }
+  // ---- Signal and noise ----
+  meter(sensors) {
+    const places = meter(valueOf(this.hass, sensors.signal), valueOf(this.hass, sensors.noise));
+    const level = (key) => b2`<button class="cut" ?disabled=${!sensors[key]} @click=${() => this.moreInfo(sensors[key])}>
+                ${this.text(`meter.${key}`)} <b>${this.withUnit(sensors[key])}</b>
+            </button>`;
+    const mark = (at) => b2`<i class="mark" style="left: ${at.toFixed(1)}%"></i>`;
+    return b2`<div>
+            <div class="levels">${level("noise")} ${level("signal")}</div>
+            <div class="bar">
+                ${places && places.signal !== null ? b2`<i
+                                  class="gap"
+                                  style="left: ${Math.min(places.noise, places.signal).toFixed(1)}%; width: ${Math.abs(
+      places.signal - places.noise
+    ).toFixed(1)}%"
+                              ></i
+                              >${mark(places.signal)}` : A}
+                ${places ? mark(places.noise) : A}
+            </div>
+        </div>`;
+  }
+  // ---- The aircraft and the feeders ----
+  /** The panes there are. The tabs go when the receiver has no feeders, unless the feeders are all the list has. */
+  panes() {
+    const aircraft = shows(this.config, "show_aircraft");
+    const feeders = shows(this.config, "show_feeders") && (!aircraft || this.feederList().length > 0);
+    return [...aircraft ? ["aircraft"] : [], ...feeders ? ["feeders"] : []];
+  }
+  /** The pane picked from its tab, or else the feeders while one of them has a problem, and the aircraft otherwise. */
+  shownPane() {
+    const panes = this.panes();
+    if (this.picked && panes.includes(this.picked)) {
+      return this.picked;
+    }
+    return panes.includes("feeders") && this.feedersDown().length ? "feeders" : panes[0];
+  }
+  list(sensors) {
+    const tabs = this.panes().length > 1;
+    const height = listHeight(this.config) + (tabbed(this.config) && !tabs ? TABS : 0);
+    const grows = shows(this.config, "show_curve") ? 0 : 1;
+    return b2`${tabs ? this.tabs(sensors) : A}
+            <div
+                class="pane look-scroll"
+                style="flex: ${grows} 0 ${height}px"
+                @pointerdown=${this.pointAtRow}
+                @pointermove=${this.pointAtRow}
+                @pointerleave=${(event) => event.pointerType !== "touch" && this.leaveRow()}
+                @scroll=${this.leaveRow}
+            >
+                ${this.shownPane() === "aircraft" ? this.planes() : this.feeders()}
+            </div>`;
+  }
+  tabs(sensors) {
+    const shown = this.shownPane();
+    const counts = {
+      aircraft: shown === "aircraft" && this.aircraft ? this.whole(this.aircraft.aircraft.length) : this.number(sensors.aircraft_tracked),
+      feeders: this.whole(this.feederList().length)
+    };
+    const problem = this.text("feeders.problem");
+    return b2`<div class="tabs show-${this.tabsShow}" role="tablist">
+            ${this.panes().map((pane) => {
+      const name = this.text(pane === "aircraft" ? "list.title" : "feeders.title");
+      return b2`<button
+                    class=${shown === pane ? "on" : ""}
+                    role="tab"
+                    aria-selected=${shown === pane ? "true" : "false"}
+                    aria-label="${name} ${counts[pane]}"
+                    title=${this.tabsShow === "icons" ? name : A}
+                    @click=${() => {
+        this.picked = pane;
+        this.leaveRow();
+      }}
+                >
+                    ${this.tabsShow === "names" ? A : b2`<ha-icon .icon=${TAB_ICONS[pane]}></ha-icon>`}
+                    <span class="tab-name">${name}</span><span class="count">${counts[pane]}</span>
+                    ${pane === "feeders" && this.feedersDown().length ? b2`<span class="dot error" role="img" aria-label=${problem} title=${problem}></span>` : A}
+                </button>`;
+    })}
+        </div>`;
+  }
+  planes() {
+    const message = (key) => b2`<div class="message">${this.text(key)}</div>`;
+    if (receiverStatus(this.hass, this.sensors()) === "unavailable" || !hasReceiverAircraft(this.hass)) {
+      return message("list.failed");
+    }
+    if (!this.aircraft) {
+      return this.aircraftFailed ? message("list.failed") : A;
+    }
+    const { aircraft, altitude_unit } = this.aircraft;
+    return aircraft.length ? byHeard(aircraft).map((plane) => this.plane(plane, altitude_unit)) : message("list.empty");
+  }
+  plane(plane, unit) {
+    const altitude = plane.on_ground ? this.text("list.ground") : plane.altitude === void 0 ? "\u2013" : `${this.whole(plane.altitude)} ${unit}`;
+    const nowhere = this.text("list.not_located");
+    return b2`<div class="plane ${plane.position ? "" : "nopos"}">
+            <span class="ident"
+                ><span class="cut"
+                    ><span class="callsign">${plane.name}</span>${plane.type ? b2` <span class="type">${plane.type}</span>` : A}</span
+                >${plane.position ? A : b2`<ha-icon class="position" icon="mdi:crosshairs-question" role="img" aria-label=${nowhere}></ha-icon>`}</span
+            >
+            <span class="altitude">${altitude}</span>
+            <span class="signal"
+                >${plane.rssi === void 0 ? A : b2`<i style="width: ${meterPlace(plane.rssi).toFixed(1)}%"></i>`}</span
+            >
+        </div>`;
+  }
+  feeders() {
+    const feeders = this.feederList();
+    return feeders.length ? feeders.map((feeder) => this.feeder(feeder)) : b2`<div class="message">${this.text("feeders.none")}</div>`;
   }
   feeder(feeder) {
-    const entity = this.hass?.states[feeder.entity];
-    const detail = feeder.detail ? this.hass?.states[feeder.detail] : void 0;
-    const name = feeder.name || entity && this.hass?.formatEntityName?.(entity, [{ type: "device" }, { type: "entity" }]) || entity?.attributes.friendly_name || feeder.entity;
-    const missing = (id) => this.text("common.no_entity", { entity: id });
-    const parts = [entity ? this.formatState(entity) : missing(feeder.entity)];
-    if (feeder.detail) {
-      parts.push(detail ? this.formatState(detail) : missing(feeder.detail));
-    }
-    const value = parts.join(", ");
-    return b2`
-            <button class="feeder" @click=${() => this.moreInfo(feeder.entity)}>
-                <span class="dot ${feederState(entity)}"></span>
-                <span class="feeder-name" title=${name}>${name}</span>
-                <span class="feeder-value" title=${value}>${value}</span>
-            </button>
-        `;
+    const value = [feeder.entity, feeder.detail].filter((id) => !!id).map((id) => this.stateText(id));
+    return b2`<button class="feeder" @click=${() => this.moreInfo(feeder.entity)}>
+            <span class="dot ${feederState(this.hass.states[feeder.entity])}"></span>
+            <span class="feeder-name cut">${this.feederName(feeder)}</span>
+            <span class="feeder-value cut">${value.join(", ")}</span>
+        </button>`;
   }
-  formatState(entity) {
-    return this.hass?.formatEntityState ? this.hass.formatEntityState(entity) : entity.state;
+  stateText(entityId) {
+    const entity = this.hass.states[entityId];
+    return entity ? this.hass.formatEntityState?.(entity) ?? entity.state : this.text("common.no_entity", { entity: entityId });
+  }
+  feederName(feeder) {
+    const entity = this.hass?.states[feeder.entity];
+    return feeder.name || entity && this.hass?.formatEntityName?.(entity, [{ type: "device" }, { type: "entity" }]) || entity?.attributes.friendly_name || feeder.entity;
+  }
+  rowTip() {
+    const index = this.row?.index;
+    if (index === void 0) {
+      return A;
+    }
+    const aircraft = this.shownPane() === "aircraft";
+    const plane = aircraft && this.aircraft ? byHeard(this.aircraft.aircraft)[index] : void 0;
+    const feeder = aircraft ? void 0 : this.feederList()[index];
+    if (!plane && !feeder) {
+      return A;
+    }
+    const lines = plane ? this.planeLines(plane) : this.feederLines(feeder);
+    return b2`<div class="look-tip row-tip" aria-hidden="true">
+            <b>${plane ? plane.name : this.feederName(feeder)}</b>
+            ${lines.map(([name, value]) => b2`<span><span>${name}</span><span>${value}</span></span>`)}
+        </div>`;
+  }
+  /** What is known of an aircraft besides its altitude, which its row always shows whole. */
+  planeLines(plane) {
+    const ago = heardAgo(plane.heard, Date.now());
+    const lines = [
+      ["type", plane.type],
+      ["registration", plane.registration === plane.name ? void 0 : plane.registration],
+      ["speed", plane.speed_kmh === void 0 ? void 0 : `${this.whole(plane.speed_kmh)} km/h`],
+      ["signal", plane.rssi === void 0 ? void 0 : `${this.oneDecimal(plane.rssi)} dBFS`],
+      ["position", plane.position ? void 0 : this.text("list.unknown")],
+      ["heard", ago ? this.text(`list.${ago.unit}`, { value: this.whole(ago.value) }) : void 0]
+    ];
+    return lines.flatMap(([key, value]) => value ? [[this.text(`list.${key}`), value]] : []);
+  }
+  feederLines(feeder) {
+    const detail = feeder.detail ? this.hass.states[feeder.detail] : void 0;
+    const name = detail && this.hass.formatEntityName?.(detail, [{ type: "entity" }]);
+    return [
+      [this.text("feeders.status"), this.stateText(feeder.entity)],
+      ...feeder.detail ? [[name || this.text("feeders.detail"), this.stateText(feeder.detail)]] : []
+    ];
+  }
+  /** Above the row, or under it where there is no room above, and whole inside the card. */
+  placeRowTip() {
+    const tip = this.renderRoot.querySelector(".row-tip");
+    const card = tip?.parentElement;
+    if (!tip || !card || !this.row) {
+      return;
+    }
+    const { x: x2, top, bottom } = this.row;
+    const within = (at, size, room) => Math.max(TIP_EDGE_PX, Math.min(at, room - size - TIP_EDGE_PX));
+    const above = top - tip.offsetHeight - TIP_EDGE_PX;
+    tip.style.left = `${within(x2 - tip.offsetWidth / 2, tip.offsetWidth, card.clientWidth)}px`;
+    tip.style.top = `${above >= TIP_EDGE_PX ? above : within(bottom + TIP_EDGE_PX, tip.offsetHeight, card.clientHeight)}px`;
+  }
+  // ---- The line ----
+  /** The receiver's status on one row with its figures, or what is wrong in their place, which opens the whole card. */
+  line(sensors, status) {
+    const text = this.text(`status.${status}`);
+    const rest = this.lineParts(sensors, status);
+    const label = [text, ...rest.map((part) => part.long)].join(", ");
+    const icon = this.config?.icon;
+    return b2`<div
+            class="look-line look-line-inset look-fit-${this.lineFit.rest}"
+            role="button"
+            tabindex="0"
+            aria-haspopup="dialog"
+            aria-label=${label}
+            title=${label}
+            @click=${this.openWhole}
+            @keydown=${(event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        this.openWhole();
+      }
+    }}
+        >
+            ${icon ? b2`<div class="look-disc"><ha-icon .icon=${icon}></ha-icon></div>` : A}
+            <span class="look-line-main">${text}</span>
+            ${lineRest(rest, this.lineFit)}
+        </div>`;
+  }
+  lineParts(sensors, status) {
+    const down = shows(this.config, "show_feeders") ? this.feedersDown() : [];
+    if (down.length) {
+      const long = down.length === 1 ? this.text("feeders.down", { name: this.feederName(down[0]) }) : this.text("feeders.several_down", { count: this.whole(down.length) });
+      return [
+        { short: this.whole(down.length), icon: "mdi:alert-circle", tone: "error", title: long },
+        { long, tone: "error" }
+      ];
+    }
+    if (status === "unavailable") {
+      return [];
+    }
+    const silence = this.silence(sensors);
+    if (silence) {
+      return [{ long: silence }];
+    }
+    const part = (id, key, icon) => ({
+      long: `${this.number(id)} ${this.text(`figures.${key}`).toLocaleLowerCase(this.language())}`,
+      short: this.number(id),
+      icon
+    });
+    return [
+      part(sensors.aircraft_tracked, "tracked", "mdi:airplane"),
+      part(sensors.aircraft_with_position, "with_position", "mdi:crosshairs-gps")
+    ];
+  }
+  stopFollowing() {
+    this.dialogResizes?.disconnect();
+    window.removeEventListener("resize", this.place);
+    window.removeEventListener("scroll", this.place, true);
+  }
+  // ---- Texts ----
+  moreInfo(entityId) {
+    if (entityId) {
+      this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId }, bubbles: true, composed: true }));
+    }
   }
   /** The sensor's number in the viewer's format, or a dash when it has none. */
   number(entityId) {
@@ -2081,696 +3270,31 @@ var AdsbReceiverCard = class extends i4 {
     return value === null ? "\u2013" : formatNumber(value, this.numberFormat(), entityId ? this.hass?.entities?.[entityId]?.display_precision : void 0);
   }
   withUnit(entityId) {
+    const shown = this.number(entityId);
     const unit = entityId ? this.hass?.states[entityId]?.attributes.unit_of_measurement : void 0;
-    return unit ? `${this.number(entityId)} ${unit}` : this.number(entityId);
+    return unit && shown !== "\u2013" ? `${shown} ${unit}` : shown;
   }
-  compact() {
-    return this.config?.layout === "compact";
+  whole(value) {
+    return formatNumber(value, this.numberFormat(), 0);
   }
-  moreInfo(entityId) {
-    if (entityId) {
-      this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId }, bubbles: true, composed: true }));
-    }
+  /** With a decimal only when the number isn't whole. */
+  oneDecimal(value) {
+    return formatNumber(value, this.numberFormat(), Number.isInteger(value) ? 0 : 1);
   }
-  /** A text in the viewer's language, with `{name}` in it replaced, so a translation can put the value where it reads right. */
-  text(key, values = {}) {
-    return translate(this.language(), key).replace(/\{(\w+)\}/g, (match, name) => values[name] ?? match);
+  clock(time) {
+    return new Intl.DateTimeFormat(this.language(), { hour: "numeric", minute: "2-digit" }).format(time);
   }
   numberFormat() {
     return { language: this.language(), number_format: this.hass?.locale?.number_format };
   }
+  text(key, values = {}) {
+    return fill(translate(this.language(), key), values);
+  }
   language() {
     return this.hass?.locale?.language ?? this.hass?.language ?? browserLanguage();
   }
-  static get styles() {
-    return [
-      i`
-                ha-card {
-                    /* ha-card's own transition covers every property, so a change in the rows filled would animate. */
-                    transition: none;
-                    container-type: inline-size;
-                    font-variant-numeric: tabular-nums;
-                    --receiver-color: var(--secondary-text-color);
-                    --receiver-tint: rgba(var(--rgb-primary-text-color, 33, 33, 33), 0.06);
-                }
-
-                ha-card.receiving {
-                    --receiver-color: var(--success-color, #43a047);
-                    --receiver-tint: rgba(var(--rgb-success-color, 67, 160, 71), 0.15);
-                }
-
-                ha-card.unavailable {
-                    --receiver-color: var(--error-color, #db4437);
-                    --receiver-tint: rgba(var(--rgb-error-color, 219, 68, 55), 0.15);
-                }
-
-                ha-card.message {
-                    padding: 16px;
-                    color: var(--secondary-text-color);
-                }
-
-                button {
-                    padding: 0;
-                    border: none;
-                    background: none;
-                    color: inherit;
-                    font: inherit;
-                    text-align: inherit;
-                    cursor: pointer;
-                }
-
-                /*
-                 * The full layout's parts step in half rows of a sections view, 32 px, so that with its 24 px of padding and
-                 * border the card is 32k − 8 px tall and fills whole or half rows exactly: the top, the figures, the curve and
-                 * the meter seven steps together, with the same 16 px between each and before the tabs, the tabs one step, and
-                 * in the pane each aircraft and each feeder a step, and the column heads with the room under the last aircraft
-                 * one more. The room the rows leave over stays under the pane, so no part moves when the other tab is picked. Held to a height, the texts keep to one line, cut
-                 * short with their whole text as a tooltip, so the card's height depends only on its width. Otherwise they wrap:
-                 * the pane's message a half row a line, and the other texts at their own line heights, which fillRows still ends
-                 * on the rows.
-                 */
-                .full {
-                    display: flex;
-                    flex-direction: column;
-                    padding: 11px 16px;
-                }
-
-                .full > * {
-                    flex: none;
-                }
-
-                /* The labels keep to one line at any height, as on a narrow card they take short names instead. */
-                .version,
-                .tab .label,
-                .levels button,
-                .plane-head span,
-                ha-card.held .name,
-                ha-card.held .line,
-                ha-card.held .figure .label,
-                ha-card.held .feeder-name,
-                ha-card.held .feeder-value,
-                ha-card.held .plane .ident,
-                ha-card.held .plane .sub,
-                ha-card.held .caption span,
-                ha-card.held .pane .message {
-                    overflow: hidden;
-                    text-overflow: ellipsis;
-                    white-space: nowrap;
-                }
-
-                .name,
-                .line,
-                .figure .label,
-                .feeder-name,
-                .feeder-value,
-                .plane .ident,
-                .plane .sub,
-                .pane .message {
-                    overflow-wrap: anywhere;
-                }
-
-                /* The icon is as far from the card's top as from its side. */
-                .top {
-                    display: flex;
-                    align-items: center;
-                    gap: 12px;
-                    min-height: 40px;
-                    margin-top: 4px;
-                }
-
-                /* The same gap under each part of the fixed part, the last one's before the tabs. */
-                .top,
-                .figures,
-                .curve,
-                .meter {
-                    margin-bottom: 16px;
-                }
-
-                .icon {
-                    flex: none;
-                    width: 40px;
-                    height: 40px;
-                    border-radius: 50%;
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                    color: var(--receiver-color);
-                    background: var(--receiver-tint);
-                }
-
-                .who {
-                    flex: 1;
-                    min-width: 0;
-                }
-
-                .first {
-                    display: flex;
-                    align-items: baseline;
-                    gap: 8px;
-                    line-height: 22px;
-                }
-
-                .name {
-                    min-width: 0;
-                    font-size: 16px;
-                    font-weight: var(--ha-font-weight-medium, 500);
-                }
-
-                .version {
-                    flex: none;
-                    max-width: 50%;
-                    margin-left: auto;
-                    font-size: 12px;
-                    color: var(--secondary-text-color);
-                }
-
-                .line {
-                    font-size: 12px;
-                    line-height: 15px;
-                    color: var(--secondary-text-color);
-                }
-
-                /* A line height of its own, as the line's 15 px around its larger letters would stretch the line past the icon's height. */
-                .status {
-                    font-size: 13px;
-                    line-height: 1;
-                    color: var(--receiver-color);
-                    white-space: nowrap;
-                }
-
-                .figures {
-                    display: grid;
-                    grid-template-columns: repeat(3, minmax(0, 1fr));
-                    align-items: center;
-                    min-height: 41px;
-                    text-align: center;
-                }
-
-                .figure {
-                    display: flex;
-                    flex-direction: column;
-                    align-items: center;
-                    min-width: 0;
-                    padding: 0 4px;
-                    text-align: center;
-                }
-
-                .figure + .figure {
-                    border-left: 1px solid var(--divider-color);
-                }
-
-                .value {
-                    white-space: nowrap;
-                    font-size: 24px;
-                    font-weight: var(--ha-font-weight-medium, 500);
-                    line-height: 27px;
-                }
-
-                /* A line height of its own, as the value's 27 px around its smaller letters would stretch the line. */
-                .unit {
-                    font-size: 13px;
-                    line-height: 1;
-                    font-weight: var(--ha-font-weight-normal, 400);
-                    color: var(--secondary-text-color);
-                }
-
-                .figure .label {
-                    max-width: 100%;
-                    font-size: 12px;
-                    line-height: 14px;
-                    color: var(--secondary-text-color);
-                }
-
-                /* The curve in a box that shows the room it has, and its caption under the box. */
-                .curve {
-                    display: block;
-                    width: 100%;
-                    min-height: 49px;
-                }
-
-                .plot {
-                    position: relative;
-                    display: block;
-                    height: 34px;
-                    border: 1px solid var(--divider-color);
-                    border-radius: 4px;
-                    background: rgba(var(--rgb-primary-text-color, 33, 33, 33), 0.04);
-                }
-
-                /* The present value sits on the right edge, and its dot would be cut in half there. */
-                .curve svg,
-                .small-curve {
-                    overflow: visible;
-                }
-
-                .curve svg {
-                    display: block;
-                    width: 100%;
-                    height: 34px;
-                }
-
-                svg path {
-                    fill: none;
-                    stroke: var(--primary-color);
-                    stroke-width: 2;
-                    stroke-linejoin: round;
-                    stroke-linecap: round;
-                    vector-effect: non-scaling-stroke;
-                }
-
-                /* Only the present value, before the recorder has an hour: a dot that shows. */
-                svg path.lone {
-                    stroke-width: 6;
-                }
-
-                svg .grid {
-                    stroke: var(--divider-color);
-                    stroke-width: 1;
-                    stroke-dasharray: 2 3;
-                    vector-effect: non-scaling-stroke;
-                }
-
-                /* The point under the pointer, and its hour and value above the line. */
-                .plot .dot {
-                    position: absolute;
-                    width: 8px;
-                    height: 8px;
-                    margin: -4px 0 0 -4px;
-                    border-radius: 50%;
-                    background: var(--primary-color);
-                    box-shadow: 0 0 0 2px var(--ha-card-background, var(--card-background-color, #fff));
-                    pointer-events: none;
-                }
-
-                .tip {
-                    position: absolute;
-                    bottom: calc(100% + 4px);
-                    z-index: 2;
-                    transform: translateX(-50%);
-                    padding: 3px 8px;
-                    border-radius: 4px;
-                    background: var(--primary-text-color);
-                    color: var(--ha-card-background, var(--card-background-color, #fff));
-                    font-size: 12px;
-                    white-space: nowrap;
-                    pointer-events: none;
-                }
-
-                .tip.start {
-                    transform: none;
-                }
-
-                .tip.end {
-                    transform: translateX(-100%);
-                }
-
-                .caption {
-                    display: flex;
-                    justify-content: space-between;
-                    gap: 8px;
-                    font-size: 11px;
-                    line-height: 13px;
-                    color: var(--secondary-text-color);
-                }
-
-                .caption span {
-                    min-width: 0;
-                }
-
-                /* A line of levels and the bar, with room between them for the marks that reach over the bar. */
-                .meter {
-                    height: 26px;
-                }
-
-                .levels {
-                    display: flex;
-                    justify-content: space-between;
-                    gap: 12px;
-                    font-size: 12px;
-                    line-height: 14px;
-                    color: var(--secondary-text-color);
-                }
-
-                .levels button {
-                    min-width: 0;
-                }
-
-                .short {
-                    display: none;
-                }
-
-                .bar {
-                    position: relative;
-                    height: 8px;
-                    margin-top: 4px;
-                    border-radius: 2px;
-                    background: rgba(var(--rgb-primary-text-color, 33, 33, 33), 0.08);
-                }
-
-                /* The scale from its least to its most: a thin line through the bar, with a tick at each end. */
-                .bar::before {
-                    content: "";
-                    position: absolute;
-                    inset: 0;
-                    box-sizing: border-box;
-                    border: solid var(--secondary-text-color);
-                    border-width: 0 1px;
-                    background: linear-gradient(var(--secondary-text-color), var(--secondary-text-color)) center / 100% 1px no-repeat;
-                    opacity: 0.5;
-                }
-
-                .gap {
-                    position: absolute;
-                    top: 0;
-                    height: 8px;
-                    border-radius: 4px;
-                    background: var(--primary-color);
-                    opacity: 0.3;
-                }
-
-                .mark {
-                    position: absolute;
-                    top: -3px;
-                    width: 3px;
-                    height: 14px;
-                    margin-left: -1.5px;
-                    border-radius: 2px;
-                }
-
-                .mark.noise {
-                    background: var(--disabled-text-color, #9e9e9e);
-                }
-
-                .mark.signal {
-                    background: var(--primary-color);
-                }
-
-                /* The tabs reach the card's edges, with a line under them that the picked one's underline covers. */
-                .tabs {
-                    display: flex;
-                    height: 32px;
-                    margin: 0 -16px;
-                    padding: 0 16px;
-                    box-shadow: inset 0 -1px var(--divider-color);
-                }
-
-                .tab {
-                    flex: 1 1 0;
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                    gap: 6px;
-                    min-width: 0;
-                    border-bottom: 2px solid transparent;
-                    font-size: 13px;
-                    color: var(--secondary-text-color);
-                }
-
-                .tab.on {
-                    border-bottom-color: var(--primary-color);
-                    color: var(--primary-text-color);
-                }
-
-                .tab .count {
-                    flex: none;
-                    color: var(--secondary-text-color);
-                }
-
-                .tab .problem {
-                    flex: none;
-                    width: 8px;
-                    height: 8px;
-                    border-radius: 50%;
-                    background: var(--error-color, #db4437);
-                }
-
-                /* On a narrow card the version goes, and the meter and the aircraft's tab take their short names. */
-                @container (max-width: 299px) {
-                    .version,
-                    .long {
-                        display: none;
-                    }
-
-                    .short {
-                        display: inline;
-                    }
-
-                    .value {
-                        font-size: 20px;
-                    }
-
-                    .unit {
-                        font-size: 12px;
-                    }
-                }
-
-                /*
-                 * Held to a height, by its height mode or a sections view's rows, only the pane scrolls. It reaches out over
-                 * the card's padding at the sides and 4 px down, where the focus rings are drawn.
-                 */
-                ha-card.held {
-                    overflow: hidden;
-                }
-
-                ha-card.held > .pane {
-                    flex: 1 1 auto;
-                    min-height: 0;
-                    margin: 0 -16px -4px;
-                    padding: 0 16px 4px;
-                    overflow-y: auto;
-                    scrollbar-width: thin;
-                }
-
-                /* Filling its rows up to a limit, the pane shrinks but never grows, so the room left over stays under it. */
-                ha-card.held.filled > .pane {
-                    flex-grow: 0;
-                }
-
-                .pane .message {
-                    font-size: 13px;
-                    line-height: 32px;
-                    color: var(--secondary-text-color);
-                }
-
-                /* The column heads and the room under the last aircraft make one step together. */
-                .planes {
-                    padding-bottom: 8px;
-                }
-
-                .plane-head,
-                .plane {
-                    display: grid;
-                    grid-template-columns: minmax(0, 1fr) auto 56px;
-                    align-items: center;
-                    gap: 0 8px;
-                }
-
-                /* Kept at the top of a held card's pane while the aircraft scroll under it. */
-                .plane-head {
-                    position: sticky;
-                    top: 0;
-                    z-index: 1;
-                    background: var(--ha-card-background, var(--card-background-color, #fff));
-                    padding: 4px 0;
-                    font-size: 11px;
-                    line-height: 16px;
-                    color: var(--secondary-text-color);
-                }
-
-                .plane-head span:nth-child(2) {
-                    text-align: right;
-                }
-
-                /*
-                 * Dividers drawn inside the step they top, so they add nothing to its height. A pane without tabs over it
-                 * has the tabs' line on its first row, the column heads' kept while the aircraft scroll under them.
-                 */
-                .plane,
-                .feeder + .feeder,
-                .pane.alone .plane-head,
-                .pane.alone > .message,
-                .pane.alone > .feeder:first-child {
-                    box-shadow: inset 0 1px var(--divider-color);
-                }
-
-                /* Half a row each, so two aircraft fill a row, unless a text wraps. */
-                .plane {
-                    grid-template-areas: "id altitude signal" "sub altitude signal";
-                    padding-top: 2px;
-                    font-size: 13px;
-                }
-
-                /* The position icon beside the callsign and type rather than after them, so it is never what gets cut. */
-                .plane .id {
-                    grid-area: id;
-                    display: flex;
-                    align-items: flex-start;
-                    min-width: 0;
-                    line-height: 16px;
-                }
-
-                .plane .ident {
-                    min-width: 0;
-                }
-
-                .plane .callsign {
-                    font-weight: 500;
-                }
-
-                /*
-                 * Whether the aircraft's position is known, after its type, centred on the capitals the callsigns and types
-                 * are. A flex box of its own, as otherwise it takes the line's height and stretches the row a pixel past the
-                 * step.
-                 */
-                .plane .position {
-                    display: flex;
-                    flex: none;
-                    --mdc-icon-size: 14px;
-                    margin: 1px 0 0 4px;
-                    color: var(--secondary-text-color);
-                }
-
-                .plane .type {
-                    margin-left: 2px;
-                    color: var(--secondary-text-color);
-                }
-
-                .plane .sub {
-                    grid-area: sub;
-                    font-size: 11px;
-                    line-height: 14px;
-                    color: var(--secondary-text-color);
-                }
-
-                .plane .altitude {
-                    grid-area: altitude;
-                    text-align: right;
-                    white-space: nowrap;
-                }
-
-                .plane .signal {
-                    grid-area: signal;
-                    position: relative;
-                    height: 6px;
-                    border-radius: 3px;
-                    background: rgba(var(--rgb-primary-text-color, 33, 33, 33), 0.08);
-                }
-
-                .plane .signal i {
-                    position: absolute;
-                    inset: 0 auto 0 0;
-                    border-radius: 3px;
-                    background: var(--primary-color);
-                }
-
-                /* Heard without a position, as the card's figures count it apart. */
-                .plane.nopos .callsign {
-                    font-weight: 400;
-                }
-
-                .plane.nopos .id,
-                .plane.nopos .altitude {
-                    color: var(--secondary-text-color);
-                }
-
-                /* A feeder is a step, which a name or value that wraps leaves at its own line height, as a value 32 px a
-                   line reads as two feeders. Held, its name is kept before its value is cut. */
-                .feeder {
-                    display: flex;
-                    align-items: center;
-                    gap: 10px;
-                    box-sizing: border-box;
-                    width: 100%;
-                    min-height: 32px;
-                    padding: 4px 0;
-                    font-size: 13px;
-                    line-height: 16px;
-                }
-
-                .feeder .dot {
-                    flex: none;
-                    width: 8px;
-                    height: 8px;
-                    border-radius: 50%;
-                    background: var(--disabled-text-color, #9e9e9e);
-                }
-
-                .feeder .dot.ok {
-                    background: var(--success-color, #43a047);
-                }
-
-                .feeder .dot.error {
-                    background: var(--error-color, #db4437);
-                }
-
-                .feeder-name {
-                    flex: 0 0 auto;
-                    max-width: 55%;
-                }
-
-                .feeder-value {
-                    flex: 0 1 auto;
-                    min-width: 0;
-                    margin-left: auto;
-                    text-align: right;
-                    color: var(--secondary-text-color);
-                }
-
-                /* One row of a sections view at full width, and centred in the rows it fills or is held to. */
-                ha-card.compact {
-                    display: flex;
-                    flex-direction: column;
-                    justify-content: center;
-                }
-
-                .compact .row {
-                    display: flex;
-                    align-items: center;
-                    gap: 12px;
-                    width: 100%;
-                    padding: 9px 14px;
-                }
-
-                .compact .icon {
-                    width: 36px;
-                    height: 36px;
-                }
-
-                /* 20 px with the line's 16 make the icon's 36, so the row is exactly one row of a sections view. */
-                .compact .name {
-                    font-size: 14px;
-                    line-height: 20px;
-                }
-
-                .compact .status {
-                    font-weight: var(--ha-font-weight-normal, 400);
-                }
-
-                .compact .line {
-                    line-height: 16px;
-                }
-
-                .piece {
-                    white-space: nowrap;
-                }
-
-                .small-curve {
-                    flex: none;
-                    width: 90px;
-                    height: 32px;
-                }
-
-                /* Below this the curve would leave the texts too little room, and they matter more. */
-                @container (max-width: 279px) {
-                    .small-curve {
-                        display: none;
-                    }
-                }
-            `,
-      fadeStyles
-    ];
-  }
 };
+AdsbReceiverCard.styles = styles;
 __decorateClass([
   n4({ attribute: false })
 ], AdsbReceiverCard.prototype, "hass", 2);
@@ -2797,13 +3321,22 @@ __decorateClass([
 ], AdsbReceiverCard.prototype, "aircraftFailed", 2);
 __decorateClass([
   r5()
-], AdsbReceiverCard.prototype, "clock", 2);
-__decorateClass([
-  r5()
 ], AdsbReceiverCard.prototype, "hover", 2);
 __decorateClass([
   r5()
-], AdsbReceiverCard.prototype, "filled", 2);
+], AdsbReceiverCard.prototype, "row", 2);
+__decorateClass([
+  r5()
+], AdsbReceiverCard.prototype, "lineFit", 2);
+__decorateClass([
+  r5()
+], AdsbReceiverCard.prototype, "tabsShow", 2);
+function fill(text, values) {
+  return text.replace(/\{(\w+)\}/g, (match, name) => values[name] ?? match);
+}
+function nearest(points, time) {
+  return points.length ? points.reduce((best, point) => Math.abs(point.time - time) < Math.abs(best.time - time) ? point : best) : void 0;
+}
 if (!customElements.get("adsb-receiver-card")) {
   console.info(
     `%c  ADSB-RECEIVER-CARD 

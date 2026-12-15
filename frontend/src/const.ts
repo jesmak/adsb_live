@@ -1,12 +1,7 @@
-import type { ScrollIndicator } from "./fade";
-
 /** Replaced at build time with the integration's version in manifest.json. */
 declare const __CARD_VERSION__: string;
 
 export const CARD_VERSION = __CARD_VERSION__;
-
-/** A held card's pane shows both its fading edges and a thin scrollbar. */
-export const DEFAULT_SCROLL_INDICATOR: ScrollIndicator = "both";
 
 /** The integration whose receivers the card shows, and the manufacturer its receiver devices have; its map feeds have none. */
 export const PLATFORM = "adsb_live";
@@ -32,7 +27,7 @@ export const FEEDER_DETAILS = ["reported_aircraft", "mlat_peers", "mlat_status"]
 export const HISTORY_HOURS = 24;
 export const HISTORY_REFRESH_MS = 10 * 60_000;
 
-/** How often the shown list of aircraft is read again. Its ages count up every second in between. */
+/** How often the shown list of aircraft is read again. */
 export const AIRCRAFT_REFRESH_MS = 10_000;
 
 /** The longest range is readsb's over its last 15 minutes, as one minute is often too short for a distant aircraft. */

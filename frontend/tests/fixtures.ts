@@ -64,7 +64,7 @@ export function hass(values: Partial<Record<keyof typeof SENSOR_IDS, string>> = 
         states,
         entities,
         devices: {
-            [RECEIVER]: { id: RECEIVER, name: "ADS-B", manufacturer: "readsb", sw_version: "3.16.17" },
+            [RECEIVER]: { id: RECEIVER, name: "ADS-B", manufacturer: "readsb" },
             [FEED]: { id: FEED, name: "Lentokoneet" },
         },
         formatEntityState: (state) =>
