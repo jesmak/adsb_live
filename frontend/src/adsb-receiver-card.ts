@@ -180,7 +180,7 @@ export class AdsbReceiverCard extends LitElement {
         this.config = {
             ...config,
             // YAML reads a title such as 1090 as a number.
-            title: config.title === undefined || config.title === null || config.title === "" ? undefined : String(config.title),
+            title: config.title === undefined || config.title === null ? undefined : String(config.title),
             feeders: Array.isArray(config.feeders) ? config.feeders.filter((feeder) => !!feeder?.entity) : [],
         };
     }

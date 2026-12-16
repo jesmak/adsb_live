@@ -71,7 +71,7 @@ export function feederRows(hass: HomeAssistant | undefined, config: AdsbReceiver
     return [...found, ...(config.feeders ?? []).filter((feeder) => !shown.has(feeder.entity))];
 }
 
-/** The card's title: its own, which may be only spaces for none, or else the receiver's name. */
+/** The card's title: its own, which may be empty or only spaces for none, or else the receiver's name. */
 export function receiverName(hass: HomeAssistant, config: AdsbReceiverCardConfig): string {
     const device = hass.devices?.[config.device];
     return config.title ?? (device?.name_by_user || device?.name || config.device);

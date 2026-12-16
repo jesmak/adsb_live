@@ -291,7 +291,7 @@ Every option but `height` is in the card's visual editor, where the device picke
 | `type`          | string  | `custom:adsb-receiver-card`                                                                                                                                | required |
 | `device`        | string  | The receiver's device                                                                                                                                      | required |
 | `layout`        | string  | `full` is the whole card. `line` is the receiver's status on one row, and a click on it opens the whole card                                               | `full`   |
-| `title`         | string  | Replaces the receiver's name. A space hides the title                                                                                                      |          |
+| `title`         | string  | Replaces the receiver's name. A space, or an empty one (`""`) in YAML, hides the title                                                                     |          |
 | `icon`          | string  | An icon before the title, or at the start of the line, in the status's colour. The card picker sets `mdi:radar`                                            |          |
 | `show_figures`  | boolean | Shows the aircraft tracked, those with a position and the longest range                                                                                    | `true`   |
 | `show_curve`    | boolean | Shows the curve of the last day                                                                                                                            | `true`   |
