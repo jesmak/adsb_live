@@ -360,20 +360,23 @@ export class AdsbReceiverCard extends LitElement {
         }
     }
 
-    /** Whether the aircraft are on the card and can be read: shown, with ADS-B Live's action, of a receiver that answers. */
+    /**
+     * Whether the card has the aircraft and they can be read, with ADS-B Live's action, of a receiver that answers. Behind the
+     * feeders' tab they are read too, for their own tab's count.
+     */
     private aircraftRead(): boolean {
         const hass = this.hass;
         return (
             !!hass &&
             this.isConnected &&
             !this.isLine() &&
-            this.shownPane() === "aircraft" &&
+            this.panes().includes("aircraft") &&
             hasReceiverAircraft(hass) &&
             receiverStatus(hass, this.sensors()) !== "unavailable"
         );
     }
 
-    /** Reads the aircraft now and every AIRCRAFT_REFRESH_MS while they are shown, and stops when they aren't. */
+    /** Reads the aircraft now and every AIRCRAFT_REFRESH_MS while they can be, and stops when they can't. */
     private followPane(): void {
         if (!this.aircraftRead()) {
             this.stopList();
@@ -715,10 +718,11 @@ export class AdsbReceiverCard extends LitElement {
 
     private tabs(sensors: Sensors): TemplateResult {
         const shown = this.shownPane();
-        // The rows of the list while it is shown, so the tab never disagrees with them, and the sensor otherwise.
+        // The rows of the list, shown or not, as the sensor is up to a minute or two behind them. The sensor stands in until
+        // the first answer, and while the aircraft can't be read.
         const counts: Record<Pane, string> = {
             aircraft:
-                shown === "aircraft" && this.aircraft ? this.whole(this.aircraft.aircraft.length) : this.number(sensors.aircraft_tracked),
+                this.aircraft && this.aircraftRead() ? this.whole(this.aircraft.aircraft.length) : this.number(sensors.aircraft_tracked),
             feeders: this.whole(this.feederList().length),
         };
         const problem = this.text("feeders.problem");
