@@ -191,6 +191,10 @@ export class AdsbReceiverCardEditor extends LitElement {
                 delete config[key];
             }
         }
+        // An empty title set in YAML means none. One cleared in the form is unset, and the receiver's name comes back.
+        if (before.title === "" && value.title === "") {
+            config.title = "";
+        }
         const waits = typedOnly(config, before, ["title", "chart_rows", "list_rows"]);
         this.config = config;
         this.typing.changed(waits);

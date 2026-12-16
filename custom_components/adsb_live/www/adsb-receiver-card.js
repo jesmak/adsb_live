@@ -1370,6 +1370,9 @@ var AdsbReceiverCardEditor = class extends i4 {
         delete config[key];
       }
     }
+    if (before.title === "" && value.title === "") {
+      config.title = "";
+    }
     const waits = typedOnly(config, before, ["title", "chart_rows", "list_rows"]);
     this.config = config;
     this.typing.changed(waits);
@@ -2634,7 +2637,7 @@ var AdsbReceiverCard = class extends i4 {
     this.config = {
       ...config,
       // YAML reads a title such as 1090 as a number.
-      title: config.title === void 0 || config.title === null || config.title === "" ? void 0 : String(config.title),
+      title: config.title === void 0 || config.title === null ? void 0 : String(config.title),
       feeders: Array.isArray(config.feeders) ? config.feeders.filter((feeder) => !!feeder?.entity) : []
     };
   }

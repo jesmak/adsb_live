@@ -162,9 +162,9 @@ describe("adsb-receiver-card", () => {
         expect(element.getGridOptions()).toEqual({ columns: 12, min_columns: 9, max_columns: 12, rows: 10, min_rows: 10, max_rows: 10 });
     });
 
-    it("has the title it is given, or none for a space, when the rates take its place", async () => {
+    it("has the title it is given, or none for a space or an empty one, when the rates take its place", async () => {
         expect(text(one(await card(hass(), { title: "Katto" }), ".look-title"))).toBe("Katto");
-        expect(text(one(await card(hass(), { title: "" }), ".look-title"))).toBe("ADS-B");
+        expect(one(await card(hass(), { title: "" }), ".look-title")).toBeNull();
         const none = await card(hass(), { title: " " });
         expect(one(none, ".look-title")).toBeNull();
         expect(text(one(none, ".look-header > .look-sub"))).toContain("viestiä/s");
@@ -649,5 +649,6 @@ describe("the editor", () => {
 
     it("keeps a title of a space, and what only YAML has", async () => {
         expect(await saved({ ...base, height: 500 }, { title: " " })).toEqual({ ...base, height: 500, title: " " });
+        expect(await saved({ ...base, title: "" }, { icon: "mdi:radar" })).toEqual({ ...base, title: "", icon: "mdi:radar" });
     });
 });

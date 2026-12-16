@@ -26,7 +26,7 @@ export interface AdsbReceiverCardConfig extends LovelaceCardConfig, Partial<Reco
     /** The receiver's device, from the ADS-B Live integration. */
     device: string;
     layout?: Layout;
-    /** Left out, the receiver's name. Only spaces is no title. */
+    /** Left out, the receiver's name. Empty or only spaces is no title. */
     title?: string;
     icon?: string;
     chart_rows?: number;
