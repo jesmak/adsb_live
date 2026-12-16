@@ -2784,12 +2784,15 @@ var AdsbReceiverCard = class extends i4 {
       console.warn("adsb-receiver-card: could not read the history of", id, error);
     }
   }
-  /** Whether the aircraft are on the card and can be read: shown, with ADS-B Live's action, of a receiver that answers. */
+  /**
+   * Whether the card has the aircraft and they can be read, with ADS-B Live's action, of a receiver that answers. Behind the
+   * feeders' tab they are read too, for their own tab's count.
+   */
   aircraftRead() {
     const hass = this.hass;
-    return !!hass && this.isConnected && !this.isLine() && this.shownPane() === "aircraft" && hasReceiverAircraft(hass) && receiverStatus(hass, this.sensors()) !== "unavailable";
+    return !!hass && this.isConnected && !this.isLine() && this.panes().includes("aircraft") && hasReceiverAircraft(hass) && receiverStatus(hass, this.sensors()) !== "unavailable";
   }
-  /** Reads the aircraft now and every AIRCRAFT_REFRESH_MS while they are shown, and stops when they aren't. */
+  /** Reads the aircraft now and every AIRCRAFT_REFRESH_MS while they can be, and stops when they can't. */
   followPane() {
     if (!this.aircraftRead()) {
       this.stopList();
@@ -3081,7 +3084,7 @@ var AdsbReceiverCard = class extends i4 {
   tabs(sensors) {
     const shown = this.shownPane();
     const counts = {
-      aircraft: shown === "aircraft" && this.aircraft ? this.whole(this.aircraft.aircraft.length) : this.number(sensors.aircraft_tracked),
+      aircraft: this.aircraft && this.aircraftRead() ? this.whole(this.aircraft.aircraft.length) : this.number(sensors.aircraft_tracked),
       feeders: this.whole(this.feederList().length)
     };
     const problem = this.text("feeders.problem");

@@ -293,7 +293,7 @@ describe("adsb-receiver-card", () => {
     });
 
     describe("the aircraft", () => {
-        it("are read every 10 seconds while shown, and not behind the other tab or off the page", async () => {
+        it("are read every 10 seconds, behind the other tab too, and not off the page", async () => {
             const state = fed();
             const calls = answering(state);
             const element = await card(state);
@@ -310,11 +310,7 @@ describe("adsb-receiver-card", () => {
             expect(calls).toHaveLength(2);
             tab(element, "Syötteet")!.click();
             await settle(element);
-            // Not read while hidden, the tab counts the aircraft tracked instead.
-            await vi.advanceTimersByTimeAsync(30_000);
-            expect(calls).toHaveLength(2);
-            tab(element, "Koneet")!.click();
-            await settle(element);
+            await vi.advanceTimersByTimeAsync(10_000);
             expect(calls).toHaveLength(3);
             element.remove();
             await vi.advanceTimersByTimeAsync(30_000);
@@ -322,6 +318,30 @@ describe("adsb-receiver-card", () => {
             document.body.append(element);
             await settle(element);
             expect(calls).toHaveLength(4);
+        });
+
+        it("are counted the same on their tab whichever tab is shown, though the sensor is behind", async () => {
+            const state = fed("on", { aircraft_tracked: "3" });
+            answering(state, [LIST, EMPTY]);
+            const element = await card(state);
+            const count = () => text(tab(element, "Koneet")!.querySelector(".count"));
+            expect(count()).toBe("1");
+            tab(element, "Syötteet")!.click();
+            await settle(element);
+            expect(count()).toBe("1");
+            await vi.advanceTimersByTimeAsync(10_000);
+            await settle(element);
+            expect(count()).toBe("0");
+            tab(element, "Koneet")!.click();
+            await settle(element);
+            expect(count()).toBe("0");
+        });
+
+        it("are not read by a card with only the feeders", async () => {
+            const state = fed();
+            const calls = answering(state);
+            await card(state, { show_aircraft: false });
+            expect(calls).toHaveLength(0);
         });
 
         it("are never read twice at a time, nor without ADS-B Live's action", async () => {

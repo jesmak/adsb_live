@@ -242,7 +242,7 @@ row out. Both answers are kept for a day.
 ### `adsb_live.get_receiver_aircraft`
 
 Returns the aircraft the receiver itself has heard in the last minute, with a position or without, and never those only
-adsb.fi knows. The [receiver card](#receiver-card) calls it while its aircraft are shown.
+adsb.fi knows. The [receiver card](#receiver-card) calls it while it is on the page.
 
 | Field    | Description            |
 | -------- | ---------------------- |
@@ -338,8 +338,8 @@ Each item of `feeders` has these keys:
   to a map, heard last first. Each row has the aircraft's callsign, or its registration or address, its type, its
   altitude and its signal on the meter's scale. One without a position is dimmed and marked with an icon. Pointing at a
   row shows its registration, its ground speed, its signal and how long ago it was heard. The list is read with
-  [`adsb_live.get_receiver_aircraft`](#adsb_liveget_receiver_aircraft) every 10 seconds, and only while the aircraft
-  are shown.
+  [`adsb_live.get_receiver_aircraft`](#adsb_liveget_receiver_aircraft) every 10 seconds while the card is on the
+  page, behind the feeders' tab too, so the tab's count is always the list's.
 - **The feeders**, a row each: those added to the receiver by name, then those of `feeders`. A feeder added to the
   receiver is named after its device, and listed once even when `feeders` names it too. Clicking a feeder opens its
   status.
