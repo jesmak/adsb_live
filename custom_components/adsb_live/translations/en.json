@@ -39,6 +39,9 @@
       "already_configured": "This receiver is already set up.",
       "reconfigure_successful": "Settings saved.",
       "already_in_progress": "This receiver is already being set up."
+    },
+    "create_entry": {
+      "default": "The receiver card's resource has now been added. Refresh your browser to make the card usable and visible in the card picker."
     }
   },
   "config_subentries": {

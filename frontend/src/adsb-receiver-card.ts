@@ -20,7 +20,7 @@ import type { HomeAssistant } from "./hass";
 import { fetchStatistics } from "./history";
 import type { StatisticRow } from "./history";
 import { browserLanguage, translate } from "./localize/localize";
-import { lineRest, markBar, measureLine, placeDialog } from "./look";
+import { idsInfo, lineRest, markBar, measureLine, nothingToShow, placeDialog, problem } from "./look";
 import type { LineFit, LinePart } from "./look";
 import {
     curvePoints,
@@ -130,6 +130,8 @@ export class AdsbReceiverCard extends LitElement {
     };
     /** The whole card in the line's dialog, while it is open. */
     private inner?: AdsbReceiverCard;
+    /** Kept, as making one takes longer than drawing the popup it is for. */
+    private clockFormat?: { language: string; format: Intl.DateTimeFormat };
     private observed?: Element;
     private readonly resizes = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(() => this.measure());
 
@@ -153,7 +155,11 @@ export class AdsbReceiverCard extends LitElement {
         if (removed.length) {
             fail("removed_options", { options: removed.join(", ") });
         }
-        if (typeof config.device !== "string" || !config.device) {
+        if (
+            (config.device != null && typeof config.device !== "string") ||
+            (config.icon != null && typeof config.icon !== "string") ||
+            (config.icon_color != null && typeof config.icon_color !== "boolean")
+        ) {
             fail("invalid_configuration");
         }
         if (!LAYOUTS.includes(config.layout ?? "full")) {
@@ -179,6 +185,8 @@ export class AdsbReceiverCard extends LitElement {
         }
         this.config = {
             ...config,
+            device: config.device ?? "",
+            icon: config.icon?.trim() || undefined,
             // YAML reads a title such as 1090 as a number.
             title: config.title === undefined || config.title === null ? undefined : String(config.title),
             feeders: Array.isArray(config.feeders) ? config.feeders.filter((feeder) => !!feeder?.entity) : [],
@@ -430,9 +438,10 @@ export class AdsbReceiverCard extends LitElement {
         const sensors = this.sensors();
         const status = receiverStatus(hass, sensors);
         const height = heightPx(config, this.layout === "grid");
-        const card = (content: TemplateResult) => html`<ha-card class=${status} style="height: ${height}px">${content}</ha-card>`;
+        const card = (content: TemplateResult, classes = `${status} ${config.icon_color === false ? "" : "tinted"}`) =>
+            html`<ha-card class=${classes} style="height: ${height}px">${content}</ha-card>`;
         if (!hass.devices?.[config.device] || !Object.keys(sensors).length) {
-            return card(html`<div class="message">${this.text("common.no_receiver")}</div>`);
+            return card(this.trouble(), "");
         }
         if (this.isLine()) {
             return html`${card(this.line(sensors, status))}
@@ -454,6 +463,30 @@ export class AdsbReceiverCard extends LitElement {
         );
     }
 
+    /** The card when no receiver is chosen or the one chosen isn't there, with only its own icon and title over it. */
+    private trouble(): TemplateResult {
+        const { device, icon, title } = this.config!;
+        const beside = this.isLine();
+        const message = device
+            ? problem("missing", this.text("common.no_receiver"), { beside })
+            : problem("setup", this.text("common.choose_receiver"), { beside });
+        if (beside) {
+            return message;
+        }
+        const header =
+            icon || title?.trim()
+                ? html`<div class="look-header">
+                      ${this.disc()} ${title?.trim() ? html`<span class="look-title" title=${title}>${title}</span>` : nothing}
+                  </div>`
+                : nothing;
+        return html`<div class="card">${header} ${message}</div>`;
+    }
+
+    private disc(): TemplateResult | typeof nothing {
+        const icon = this.config?.icon;
+        return icon ? html`<div class="look-disc"><ha-icon .icon=${icon}></ha-icon></div>` : nothing;
+    }
+
     private header(sensors: Sensors, status: Status): TemplateResult {
         const { config, hass } = this;
         const title = receiverName(hass!, config!);
@@ -462,8 +495,7 @@ export class AdsbReceiverCard extends LitElement {
         const titled = hasTitle(config!);
         return html`<div>
             <div class="look-header">
-                ${config!.icon ? html`<div class="look-disc"><ha-icon .icon=${config!.icon}></ha-icon></div>` : nothing}
-                ${titled ? html`<span class="look-title" title=${title}>${title}</span>` : sub}
+                ${this.disc()} ${titled ? html`<span class="look-title" title=${title}>${title}</span>` : sub}
                 <span class="pill">${this.text(`status.${status}`)}</span>
                 ${
                     this.hasAttribute("in-dialog")
@@ -753,15 +785,17 @@ export class AdsbReceiverCard extends LitElement {
     }
 
     private planes(): TemplateResult | TemplateResult[] | typeof nothing {
-        const message = (key: string) => html`<div class="message">${this.text(key)}</div>`;
+        const failed = () => nothingToShow("mdi:cloud-off-outline", this.text("list.failed"));
         if (receiverStatus(this.hass!, this.sensors()) === "unavailable" || !hasReceiverAircraft(this.hass!)) {
-            return message("list.failed");
+            return failed();
         }
         if (!this.aircraft) {
-            return this.aircraftFailed ? message("list.failed") : nothing;
+            return this.aircraftFailed ? failed() : nothing;
         }
         const { aircraft, altitude_unit } = this.aircraft;
-        return aircraft.length ? byHeard(aircraft).map((plane) => this.plane(plane, altitude_unit)) : message("list.empty");
+        return aircraft.length
+            ? byHeard(aircraft).map((plane) => this.plane(plane, altitude_unit))
+            : nothingToShow("mdi:airplane-off", this.text("list.empty"));
     }
 
     private plane(plane: HeardAircraft, unit: string): TemplateResult {
@@ -794,21 +828,41 @@ export class AdsbReceiverCard extends LitElement {
         const feeders = this.feederList();
         return feeders.length
             ? feeders.map((feeder) => this.feeder(feeder))
-            : html`<div class="message">${this.text("feeders.none")}</div>`;
+            : nothingToShow("mdi:upload-off-outline", this.text("feeders.none"));
     }
 
     private feeder(feeder: FeederConfig): TemplateResult {
-        const value = [feeder.entity, feeder.detail].filter((id): id is string => !!id).map((id) => this.stateText(id));
-        return html`<button class="feeder" @click=${() => this.moreInfo(feeder.entity)}>
-            <span class="dot ${feederState(this.hass!.states[feeder.entity])}"></span>
+        const { states } = this.hass!;
+        const ids = [feeder.entity, feeder.detail].filter((id): id is string => !!id);
+        const missing = ids.filter((id) => !states[id]);
+        // Its name may already say that something is missing, and then its value has only what is there.
+        const values = (this.nameless(feeder) ? ids.filter((id) => states[id]) : ids).map((id) => this.stateText(id));
+        const content = html`<span class="dot ${feederState(states[feeder.entity])}"></span>
             <span class="feeder-name cut">${this.feederName(feeder)}</span>
-            <span class="feeder-value cut">${value.join(", ")}</span>
-        </button>`;
+            <span class="feeder-value cut">${[...new Set(values)].join(", ")}</span>`;
+        const open = () => this.moreInfo(feeder.entity);
+        if (!missing.length) {
+            return html`<button class="feeder" @click=${open}>${content}</button>`;
+        }
+        // The button of the missing entities' IDs can't be inside the row's own.
+        return html`<div class="feeder">
+            ${
+                states[feeder.entity]
+                    ? html`<button class="feeder-main" @click=${open}>${content}</button>`
+                    : html`<div class="feeder-main">${content}</div>`
+            }
+            ${idsInfo(missing)}
+        </div>`;
+    }
+
+    /** Whether the feeder's entity is missing and the card has no name for it either. */
+    private nameless(feeder: FeederConfig): boolean {
+        return !feeder.name && !this.hass?.states[feeder.entity];
     }
 
     private stateText(entityId: string): string {
         const entity = this.hass!.states[entityId];
-        return entity ? (this.hass!.formatEntityState?.(entity) ?? entity.state) : this.text("common.no_entity", { entity: entityId });
+        return entity ? (this.hass!.formatEntityState?.(entity) ?? entity.state) : this.text("common.no_entity");
     }
 
     private feederName(feeder: FeederConfig): string {
@@ -817,7 +871,7 @@ export class AdsbReceiverCard extends LitElement {
             feeder.name ||
             (entity && this.hass?.formatEntityName?.(entity, [{ type: "device" }, { type: "entity" }])) ||
             (entity?.attributes.friendly_name as string | undefined) ||
-            feeder.entity
+            (entity ? feeder.entity : this.text("common.no_entity"))
         );
     }
 
@@ -830,8 +884,10 @@ export class AdsbReceiverCard extends LitElement {
             return;
         }
         const pane = event.currentTarget as HTMLElement;
-        const row = (event.target as Element).closest<HTMLElement>(touch ? ".plane" : ".plane, .feeder");
-        if (!row) {
+        const target = event.target as Element;
+        const row = target.closest<HTMLElement>(touch ? ".plane" : ".plane, .feeder");
+        // The button of a missing entity's ID has a popup of its own.
+        if (!row || target.closest(".look-ids-button, .look-ids")) {
             this.leaveRow();
             return;
         }
@@ -867,7 +923,7 @@ export class AdsbReceiverCard extends LitElement {
         const aircraft = this.shownPane() === "aircraft";
         const plane = aircraft && this.aircraft ? byHeard(this.aircraft.aircraft)[index] : undefined;
         const feeder = aircraft ? undefined : this.feederList()[index];
-        if (!plane && !feeder) {
+        if (!plane && (!feeder || this.nameless(feeder))) {
             return nothing;
         }
         const lines = plane ? this.planeLines(plane) : this.feederLines(feeder!);
@@ -921,7 +977,6 @@ export class AdsbReceiverCard extends LitElement {
         const text = this.text(`status.${status}`);
         const rest = this.lineParts(sensors, status);
         const label = [text, ...rest.map((part) => part.long)].join(", ");
-        const icon = this.config?.icon;
         return html`<div
             class="look-line look-line-inset look-fit-${this.lineFit.rest}"
             role="button"
@@ -937,7 +992,7 @@ export class AdsbReceiverCard extends LitElement {
                 }
             }}
         >
-            ${icon ? html`<div class="look-disc"><ha-icon .icon=${icon}></ha-icon></div>` : nothing}
+            ${this.disc()}
             <span class="look-line-main">${text}</span>
             ${lineRest(rest, this.lineFit)}
         </div>`;
@@ -948,7 +1003,9 @@ export class AdsbReceiverCard extends LitElement {
         if (down.length) {
             const long =
                 down.length === 1
-                    ? this.text("feeders.down", { name: this.feederName(down[0]!) })
+                    ? this.nameless(down[0]!)
+                        ? this.feederName(down[0]!)
+                        : this.text("feeders.down", { name: this.feederName(down[0]!) })
                     : this.text("feeders.several_down", { count: this.whole(down.length) });
             // The icon is a part of its own, so it stands before the words too.
             return [
@@ -1061,7 +1118,11 @@ export class AdsbReceiverCard extends LitElement {
     }
 
     private clock(time: number): string {
-        return new Intl.DateTimeFormat(this.language(), { hour: "numeric", minute: "2-digit" }).format(time);
+        const language = this.language();
+        if (this.clockFormat?.language !== language) {
+            this.clockFormat = { language, format: new Intl.DateTimeFormat(language, { hour: "numeric", minute: "2-digit" }) };
+        }
+        return this.clockFormat.format.format(time);
     }
 
     private numberFormat(): NumberFormat {

@@ -39,6 +39,7 @@ A receiver that also feeds Flightradar24, FlightAware, adsb.fi or adsb.lol can s
 2. Open it and choose Install
 3. Restart Home Assistant
 4. Add the integration in Settings › Devices & services, then add feeds from its page
+5. Refresh your browser to make the receiver card usable and visible in the card picker
 
 ### Manual
 
@@ -47,6 +48,7 @@ A receiver that also feeds Flightradar24, FlightAware, adsb.fi or adsb.lol can s
    folder
 3. Restart Home Assistant
 4. Add the integration in Settings › Devices & services, then add feeds from its page
+5. Refresh your browser to make the receiver card usable and visible in the card picker
 
 ## Settings
 
@@ -292,7 +294,8 @@ Every option but `height` is in the card's visual editor, where the device picke
 | `device`        | string  | The receiver's device                                                                                                                                      | required |
 | `layout`        | string  | `full` is the whole card. `line` is the receiver's status on one row, and a click on it opens the whole card                                               | `full`   |
 | `title`         | string  | Replaces the receiver's name. A space, or an empty one (`""`) in YAML, hides the title                                                                     |          |
-| `icon`          | string  | An icon before the title, or at the start of the line, in the status's colour. The card picker sets `mdi:radar`                                            |          |
+| `icon`          | string  | An icon before the title, or at the start of the line. The card picker sets `mdi:radar`                                                                    |          |
+| `icon_color`    | boolean | Colours the icon by the receiver's status                                                                                                                  | `true`   |
 | `show_figures`  | boolean | Shows the aircraft tracked, those with a position and the longest range                                                                                    | `true`   |
 | `show_curve`    | boolean | Shows the curve of the last day                                                                                                                            | `true`   |
 | `show_meter`    | boolean | Shows the signal and the noise                                                                                                                             | `true`   |

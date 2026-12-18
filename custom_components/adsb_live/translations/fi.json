@@ -39,6 +39,9 @@
       "already_configured": "Tämä vastaanotin on jo asetettu.",
       "reconfigure_successful": "Asetukset tallennettu.",
       "already_in_progress": "Tämän vastaanottimen asetus on jo kesken."
+    },
+    "create_entry": {
+      "default": "Vastaanotinkortin resurssi on nyt lisätty. Päivitä selain, jotta kortti on käytettävissä ja näkyy korttivalitsimessa."
     }
   },
   "config_subentries": {

@@ -29,6 +29,8 @@ export interface AdsbReceiverCardConfig extends LovelaceCardConfig, Partial<Reco
     /** Left out, the receiver's name. Empty or only spaces is no title. */
     title?: string;
     icon?: string;
+    /** Whether the icon has the status's colour. On by default. */
+    icon_color?: boolean;
     chart_rows?: number;
     /** The height of the aircraft's and the feeders' list, which is the same on both tabs and scrolls past it. */
     list_rows?: number;

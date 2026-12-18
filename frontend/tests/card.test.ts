@@ -170,8 +170,29 @@ describe("adsb-receiver-card", () => {
         expect(text(one(none, ".look-header > .look-sub"))).toContain("viestiä/s");
     });
 
-    it("says so when the device isn't a receiver", async () => {
-        expect(text(one(await card(hass(), { device: "nothing0001" }), "ha-card"))).toBe("Vastaanotinta ei löydy");
+    it("asks for a receiver, or says that the one chosen isn't there, under its own icon and title alone", async () => {
+        const said = async (config: Config) => {
+            const element = await card(hass(), config);
+            expect(one(element, ".look-beside") !== null).toBe(config.layout === "line");
+            expect(one(element, ".tinted")).toBeNull();
+            return text(one(element, "ha-card"));
+        };
+        expect(await said({ device: undefined })).toBe("Valitse vastaanotin kortin asetuksista");
+        expect(await said({ device: "", layout: "line" })).toBe("Valitse vastaanotin kortin asetuksista");
+        expect(await said({ device: "nothing0001" })).toBe("Vastaanotinta ei löydy");
+        expect(await said({ device: "nothing0001", layout: "line" })).toBe("Vastaanotinta ei löydy");
+        expect(await said({ device: "nothing0001", title: "Katto" })).toBe("Katto Vastaanotinta ei löydy");
+        expect(one(await card(hass(), { device: "nothing0001", icon: "mdi:radar" }), ".look-header .look-disc")).not.toBeNull();
+    });
+
+    it("has an icon only when it is given one, in the status's colour unless that is off", async () => {
+        for (const layout of ["full", "line"] as const) {
+            expect(one(await card(hass(), { layout, icon: " " }), ".look-disc")).toBeNull();
+            expect(one(await card(hass(), { layout, icon: "mdi:radar" }), ".tinted .look-disc")).not.toBeNull();
+            const plain = await card(hass(), { layout, icon: "mdi:radar", icon_color: false });
+            expect(one(plain, ".look-disc")).not.toBeNull();
+            expect(one(plain, ".tinted")).toBeNull();
+        }
     });
 
     it("opens what is clicked", async () => {
@@ -470,6 +491,18 @@ describe("adsb-receiver-card", () => {
             expect(lines(element)).toEqual(["Flightradar24", "Tila: Yhdistetty", "Lisätieto: 5 lentoalusta"]);
         });
 
+        it("leaves a missing feeder's info button to its own, and one without a name out", async () => {
+            const named = await card(hass(), { show_aircraft: false, feeders: [{ entity: "binary_sensor.missing", name: "Oma" }] });
+            await point(named, ".feeder-name");
+            expect(lines(named)).toEqual(["Oma", "Tila: Entiteettiä ei löydy"]);
+            await point(named, ".look-ids-button");
+            expect(one(named, ".row-tip")).toBeNull();
+
+            const nameless = await card(hass(), { show_aircraft: false, feeders: [{ entity: "binary_sensor.missing" }] });
+            await point(nameless, ".feeder-name");
+            expect(one(nameless, ".row-tip")).toBeNull();
+        });
+
         it("stays after a touch until the next one elsewhere, and goes when the list scrolls", async () => {
             const element = await card(hass());
             await point(element, ".plane", "pointerdown", "touch");
@@ -513,8 +546,27 @@ describe("adsb-receiver-card", () => {
             const element = await card(fed(), { show_aircraft: false, feeders: [{ entity: "binary_sensor.missing", name: "Oma" }] });
             expect(all(element, ".feeder").map(text)).toEqual([
                 "Flightradar24 Yhdistetty, 5 lentoalusta",
-                "Oma Entiteettiä binary_sensor.missing ei löydy",
+                "Oma Entiteettiä ei löydy binary_sensor.missing",
             ]);
+            // The ID is only behind the info button.
+            expect(text(one(element, ".feeder .look-ids"))).toBe("binary_sensor.missing");
+        });
+
+        it("open what is there of a feeder, and say once what isn't", async () => {
+            const gone = "sensor.missing";
+            const state = withState(hass(), "binary_sensor.own", "on");
+            const element = await card(state, {
+                show_aircraft: false,
+                feeders: [
+                    { entity: "binary_sensor.own", name: "Oma", detail: gone },
+                    { entity: "binary_sensor.missing", detail: gone },
+                ],
+            });
+            expect(all(element, ".feeder-main").map(text)).toEqual(["Oma Yhdistetty, Entiteettiä ei löydy", "Entiteettiä ei löydy"]);
+            const opened: string[] = [];
+            element.addEventListener("hass-more-info", (event) => opened.push((event as CustomEvent).detail.entityId));
+            all(element, ".feeder-main").forEach((row) => row.click());
+            expect(opened).toEqual(["binary_sensor.own"]);
         });
     });
 
@@ -532,6 +584,8 @@ describe("adsb-receiver-card", () => {
             const two = fed("off");
             addFeeder(two, "afi", "adsb.fi", "off", { key: "mlat_peers", state: "0" });
             expect(await says(two)).toEqual(["Kuulee", "2 syötettä poikki"]);
+            expect(await says(hass(), { feeders: [{ entity: "binary_sensor.missing" }] })).toEqual(["Kuulee", "Entiteettiä ei löydy"]);
+            expect(await says(hass(), { feeders: [{ entity: "binary_sensor.missing", name: "Oma" }] })).toEqual(["Kuulee", "Oma poikki"]);
         });
 
         it("reads no aircraft, and opens the whole card without its own options", async () => {
@@ -594,7 +648,9 @@ describe("adsb-receiver-card", () => {
                 .setConfig({ type: "custom:adsb-receiver-card", ...config } as AdsbReceiverCardConfig);
 
         it("is refused when it can't be shown, naming what 2.0 removed", () => {
-            expect(set({})).toThrow("Invalid configuration");
+            expect(set({ device: 5 })).toThrow("Invalid configuration");
+            expect(set({ device: RECEIVER, icon: 5 })).toThrow("Invalid configuration");
+            expect(set({ device: RECEIVER, icon_color: "no" })).toThrow("Invalid configuration");
             expect(set({ device: RECEIVER, layout: "compact" })).toThrow(/^Invalid layout/);
             expect(set({ device: RECEIVER, list_rows: 0 })).toThrow(/list_rows must be a whole number from 1 to 20/);
             expect(set({ device: RECEIVER, height: "tall" })).toThrow(/^Invalid height/);
@@ -637,6 +693,24 @@ describe("the editor", () => {
             show_figures: false,
             list_rows: 4,
         });
+    });
+
+    it("asks for the icon's colour only with an icon, and saves it only when off", async () => {
+        const names = async (config: object) => {
+            const editor = document.createElement("adsb-receiver-card-editor");
+            editor.setConfig({ ...base, ...config });
+            editor.hass = hass();
+            document.body.append(editor);
+            await editor.updateComplete;
+            return (editor.shadowRoot!.querySelector("ha-form") as unknown as { schema: Array<{ name: string }> }).schema.map(
+                (field) => field.name,
+            );
+        };
+        expect(await names({})).not.toContain("icon_color");
+        expect(await names({ icon: "mdi:radar" })).toContain("icon_color");
+        const icon = { ...base, icon: "mdi:radar" };
+        expect(await saved(icon, { icon_color: true })).toEqual(icon);
+        expect(await saved(icon, { icon_color: false })).toEqual({ ...icon, icon_color: false });
     });
 
     it("keeps the same feeder open when the list changes around it", async () => {

@@ -27,7 +27,7 @@ import type { AdsbReceiverCardConfig, FeederConfig, Part } from "./types";
 type FormData = Record<string, unknown>;
 
 /** Shown in the form but left out of the configuration. */
-const DEFAULTS: FormData = { layout: "full", chart_rows: CHART_ROWS.preferred, list_rows: LIST_ROWS.preferred };
+const DEFAULTS: FormData = { layout: "full", icon_color: true, chart_rows: CHART_ROWS.preferred, list_rows: LIST_ROWS.preferred };
 
 function rowsField(name: string, range: { least: number; most: number }) {
     return { name, selector: { number: { min: range.least, max: range.most, step: 1, mode: "box" } } };
@@ -71,6 +71,7 @@ export class AdsbReceiverCardEditor extends LitElement {
             layoutField(LAYOUTS, text),
             { name: "title", selector: { text: {} } },
             { name: "icon", selector: { icon: {} } },
+            ...(config.icon?.trim() ? [{ name: "icon_color", selector: { boolean: {} } }] : []),
             {
                 name: "device",
                 required: true,

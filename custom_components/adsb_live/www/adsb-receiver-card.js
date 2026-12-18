@@ -655,10 +655,10 @@ function heardAgo(heard, now) {
 }
 
 // src/editor-parts.ts
-function helperOf(text, name) {
+function helperOf(text, name, title = "") {
   const key = `editor.${name}_helper`;
   const helper = text(key);
-  return helper === key ? void 0 : helper;
+  return helper === key ? void 0 : helper.replace("{title}", () => title);
 }
 function dropdown(name, values, text) {
   return {
@@ -897,10 +897,11 @@ var en_default = {
   common: {
     name: "ADS-B receiver",
     description: "The state of an ADS-B receiver from the ADS-B Live integration",
-    invalid_configuration: "Invalid configuration. Pick a receiver.",
+    invalid_configuration: "Invalid configuration",
     invalid_height: "Invalid height. height must be a positive number of pixels.",
+    choose_receiver: "Select a receiver in the card's settings",
     no_receiver: "Receiver not found",
-    no_entity: "Entity {entity} not found",
+    no_entity: "Entity not found",
     invalid_layout: "Invalid layout. layout must be full or line.",
     invalid_rows: "Invalid number of rows. {option} must be a whole number from {least} to {most}.",
     removed_options: "These options are no longer in use, {options}. Remove them. The README's section on upgrading tells more.",
@@ -970,6 +971,7 @@ var en_default = {
     title: "Title",
     title_helper: "Left empty, the title shown is the receiver's name. If a space is set as its content, the title is hidden.",
     icon: "Icon",
+    icon_color: "Colour the icon by state",
     device: "Receiver",
     shown: "Details shown",
     show_figures: "Aircraft counts and range",
@@ -1009,10 +1011,11 @@ var fi_default = {
   common: {
     name: "ADS-B-vastaanotin",
     description: "ADS-B-vastaanottimen tila ADS-B Live -integraatiosta",
-    invalid_configuration: "Virheellinen konfiguraatio. Valitse vastaanotin.",
+    invalid_configuration: "Virheellinen konfiguraatio",
     invalid_height: "Virheellinen korkeus. Korkeuden (height) on oltava positiivinen luku pikselein\xE4.",
+    choose_receiver: "Valitse vastaanotin kortin asetuksista",
     no_receiver: "Vastaanotinta ei l\xF6ydy",
-    no_entity: "Entiteetti\xE4 {entity} ei l\xF6ydy",
+    no_entity: "Entiteetti\xE4 ei l\xF6ydy",
     invalid_layout: "Virheellinen asettelu. Asettelun (layout) on oltava full tai line.",
     invalid_rows: "Virheellinen rivim\xE4\xE4r\xE4. Asetuksen {option} on oltava kokonaisluku v\xE4lilt\xE4 {least}\u2013{most}.",
     removed_options: "N\xE4m\xE4 asetukset eiv\xE4t ole en\xE4\xE4 k\xE4yt\xF6ss\xE4, {options}. Poista ne. Lis\xE4tietoja README:n p\xE4ivitysosiosta.",
@@ -1082,6 +1085,7 @@ var fi_default = {
     title: "Otsikko",
     title_helper: "Tyhj\xE4ksi j\xE4tettyn\xE4 otsikkona n\xE4ytet\xE4\xE4n vastaanottimen nimi. Jos sis\xE4ll\xF6ksi asetetaan v\xE4lily\xF6nti, otsikko piilotetaan.",
     icon: "Kuvake",
+    icon_color: "V\xE4rit\xE4 kuvake tilan mukaan",
     device: "Vastaanotin",
     shown: "N\xE4ytett\xE4v\xE4t tiedot",
     show_figures: "Koneiden m\xE4\xE4r\xE4t ja kantama",
@@ -1224,7 +1228,7 @@ function removedOptions(config) {
 }
 
 // src/editor.ts
-var DEFAULTS = { layout: "full", chart_rows: CHART_ROWS.preferred, list_rows: LIST_ROWS.preferred };
+var DEFAULTS = { layout: "full", icon_color: true, chart_rows: CHART_ROWS.preferred, list_rows: LIST_ROWS.preferred };
 function rowsField(name, range) {
   return { name, selector: { number: { min: range.least, max: range.most, step: 1, mode: "box" } } };
 }
@@ -1258,6 +1262,7 @@ var AdsbReceiverCardEditor = class extends i4 {
       layoutField(LAYOUTS, text),
       { name: "title", selector: { text: {} } },
       { name: "icon", selector: { icon: {} } },
+      ...config.icon?.trim() ? [{ name: "icon_color", selector: { boolean: {} } }] : [],
       {
         name: "device",
         required: true,
@@ -1730,6 +1735,208 @@ var lookTip = /* @__PURE__ */ (() => i`
         display: none;
     }
 `)();
+var PROBLEM_ICONS = {
+  /** Nothing has been chosen in the card's settings yet. */
+  setup: "mdi:cog-outline",
+  /** What is chosen doesn't exist, or the card can't draw it. */
+  missing: "mdi:help-circle-outline",
+  /** It exists, but has no data right now. */
+  unavailable: "mdi:cloud-off-outline"
+};
+var IDS_GAP_PX = 6;
+var IDS_EDGE_PX = 8;
+var lookMessage = /* @__PURE__ */ (() => i`
+    .look-message {
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+        font-size: 13px;
+        line-height: 18px;
+        color: var(--secondary-text-color);
+        --mdc-icon-size: 20px;
+    }
+
+    .look-message > ha-icon {
+        flex: none;
+        display: flex;
+    }
+
+    .look-message-text {
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+
+    .look-header + .look-message:not(.look-middle) {
+        margin-top: 8px;
+    }
+
+    .look-message.look-middle {
+        flex: 1 1 auto;
+        box-sizing: border-box;
+        justify-content: center;
+        text-align: center;
+    }
+
+    .look-message.look-middle:not(.look-beside) {
+        flex-direction: column;
+        gap: 6px;
+        --mdc-icon-size: 24px;
+    }
+
+    .look-plot > .look-message.look-middle {
+        position: absolute;
+        inset: 0;
+        padding: 0 12px;
+    }
+
+    /* Beside its icon the text has one line, and the button after it stays whole. */
+    .look-message.look-beside .look-message-text {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+    }
+
+    .look-message.look-beside .look-message-words {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    /* A 24 px target that leaves the line 18 px high. */
+    .look-ids-button {
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        box-sizing: border-box;
+        width: 24px;
+        height: 24px;
+        margin: -3px 0;
+        padding: 0;
+        border: 0;
+        border-radius: 50%;
+        vertical-align: middle;
+        line-height: 0;
+        background: none;
+        color: inherit;
+        cursor: pointer;
+        --mdc-icon-size: 16px;
+    }
+
+    .look-ids-button ha-icon {
+        display: flex;
+    }
+
+    .look-ids-button.look-pinned {
+        background: color-mix(in srgb, var(--secondary-text-color) 16%, transparent);
+    }
+
+    .look-ids-button:focus-visible {
+        outline: 2px solid var(--primary-color);
+    }
+
+    @media (hover: hover) {
+        .look-ids-button:hover {
+            background: color-mix(in srgb, var(--secondary-text-color) 16%, transparent);
+        }
+    }
+
+    /* The tooltip's box, in the top layer, where no card clips it. */
+    .look-ids {
+        position: fixed;
+        inset: auto;
+        margin: 0;
+        box-sizing: border-box;
+        max-width: calc(100vw - 16px);
+        padding: 6px 8px;
+        border-radius: 8px;
+        border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.25));
+        background: var(--card-background-color, #fff);
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+        color: var(--primary-text-color);
+        font-size: 11px;
+        line-height: 15px;
+        text-align: start;
+        overflow-wrap: anywhere;
+        user-select: text;
+    }
+`)();
+var shownIds;
+function hideIds() {
+  shownIds?.togglePopover(false);
+}
+function showIds(button) {
+  const popup = button.nextElementSibling;
+  popup.togglePopover(true);
+  const at = button.getBoundingClientRect();
+  const { offsetWidth: width, offsetHeight: height } = popup;
+  const left = Math.min(at.left + at.width / 2 - width / 2, window.innerWidth - width - IDS_EDGE_PX);
+  const above = at.top - IDS_GAP_PX - height;
+  popup.style.left = `${Math.max(left, IDS_EDGE_PX)}px`;
+  popup.style.top = `${above >= IDS_EDGE_PX ? above : at.bottom + IDS_GAP_PX}px`;
+  shownIds = popup;
+  window.addEventListener("scroll", hideIds, true);
+}
+function enterIds(event) {
+  const button = event.currentTarget;
+  button.popoverTargetElement = button.nextElementSibling;
+  if (event.pointerType === "mouse" && !button.classList.contains("look-pinned")) showIds(button);
+}
+function leaveIds(event) {
+  const button = event.currentTarget;
+  if (event.pointerType === "mouse" && !button.classList.contains("look-pinned")) {
+    button.nextElementSibling.togglePopover(false);
+  }
+}
+function pinIds(event) {
+  event.preventDefault();
+  event.stopPropagation();
+  const button = event.currentTarget;
+  if (button.classList.toggle("look-pinned")) showIds(button);
+  else button.nextElementSibling.togglePopover(false);
+}
+function closingIds(event) {
+  if (event.newState !== "closed") return;
+  const popup = event.currentTarget;
+  popup.previousElementSibling?.classList.remove("look-pinned");
+  if (shownIds === popup) {
+    shownIds = void 0;
+    window.removeEventListener("scroll", hideIds, true);
+  }
+}
+function idsInfo(ids) {
+  return b2`<button
+            class="look-ids-button"
+            type="button"
+            aria-label=${ids.join(", ")}
+            @pointerenter=${enterIds}
+            @pointerleave=${leaveIds}
+            @click=${pinIds}
+        >
+            <ha-icon icon="mdi:information-outline"></ha-icon>
+        </button>
+        <div class="look-ids" popover="auto" @beforetoggle=${closingIds} @click=${(event) => event.stopPropagation()}>
+            ${ids.map((id) => b2`<div>${id}</div>`)}
+        </div>`;
+}
+function message(classes, icon, text, ids) {
+  return b2`<div class="look-message ${classes}">
+        <ha-icon icon=${icon}></ha-icon>
+        <div class="look-message-text">
+            <span class="look-message-words" title=${classes.includes("look-beside") ? text : A}>${text}</span>
+            ${ids.length ? idsInfo(ids) : A}
+        </div>
+    </div>`;
+}
+function problem(kind, text, { ids = [], beside = false } = {}) {
+  return message(beside ? "look-middle look-beside" : "look-middle", PROBLEM_ICONS[kind], text, ids);
+}
+function nothingToShow(icon, text, { middle = false, beside = false } = {}) {
+  return message(`${middle ? "look-middle" : ""} ${middle && beside ? "look-beside" : ""}`.trim(), icon, text, []);
+}
 var DIALOG_MIN_PX = 320;
 var DIALOG_EDGE_PX = 8;
 var lookDialog = /* @__PURE__ */ (() => i`
@@ -1739,6 +1946,8 @@ var lookDialog = /* @__PURE__ */ (() => i`
         margin: 0;
         box-sizing: border-box;
         flex-direction: column;
+        /* The browser's own limit leaves a dialog narrower than its card in a narrow window. */
+        max-width: none;
         max-height: min(70vh, 480px);
         border: 1px solid var(--ha-card-border-color, var(--divider-color, #e0e0e0));
         border-radius: var(--ha-card-border-radius, 12px);
@@ -1761,6 +1970,31 @@ var lookDialog = /* @__PURE__ */ (() => i`
         background: rgba(0, 0, 0, 0.2);
     }
 
+    /* A dialog over a whole card dims that card alone. The backdrop stays, clear, as it takes the clicks beside it. */
+    .look-dims {
+        position: relative;
+    }
+
+    .look-dims dialog::backdrop {
+        background: none;
+    }
+
+    .look-dims:has(dialog:modal)::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: 10;
+        border-radius: inherit;
+        background: rgba(0, 0, 0, 0.6);
+        animation: look-dim-in var(--ha-animation-duration-normal, 250ms) ease;
+    }
+
+    @keyframes look-dim-in {
+        from {
+            opacity: 0;
+        }
+    }
+
     @keyframes look-dialog-in {
         from {
             opacity: 0;
@@ -1769,7 +2003,8 @@ var lookDialog = /* @__PURE__ */ (() => i`
     }
 
     @media (prefers-reduced-motion: reduce) {
-        .look-dialog {
+        .look-dialog,
+        .look-dims:has(dialog:modal)::after {
             animation: none;
         }
     }
@@ -1946,6 +2181,7 @@ var styles = [
   lookTip,
   lookLine,
   lookDialog,
+  lookMessage,
   i`
         :host {
             display: block;
@@ -1953,13 +2189,15 @@ var styles = [
 
         ha-card {
             --tone: var(--secondary-text-color);
-            --look-state: var(--tone);
             /* ha-card's own transition covers every property, so a change in the card's height would slide. */
             transition: none;
             box-sizing: border-box;
             overflow: hidden;
             container: adsb-receiver / inline-size;
             font-variant-numeric: tabular-nums;
+        }
+        ha-card.tinted {
+            --look-state: var(--tone);
         }
         ha-card.receiving {
             --tone: var(--success-color, #43a047);
@@ -2369,31 +2607,41 @@ var styles = [
             font-size: 13px;
             color: var(--secondary-text-color);
         }
+        /* A row with the info button of a missing entity after it. */
+        .feeder-main {
+            flex: 1 1 0;
+            min-width: 0;
+            height: 100%;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            position: relative;
+        }
         /* The lit area, 4 px past the row's texts and 2 px off the rules. */
-        .feeder::after {
+        button.feeder::after,
+        button.feeder-main::after {
             content: "";
             position: absolute;
             inset: 2px -4px;
             border-radius: 8px;
             pointer-events: none;
         }
-        .feeder:focus-visible {
+        button.feeder:focus-visible,
+        button.feeder-main:focus-visible {
             outline: none;
         }
-        .feeder:focus-visible::after {
+        button.feeder:focus-visible::after,
+        button.feeder-main:focus-visible::after {
             outline: 2px solid var(--primary-color);
         }
 
-        .message {
-            font-size: 13px;
-            line-height: 20px;
-            color: var(--secondary-text-color);
-        }
-        .pane .message {
+        .pane > .look-message {
             padding: 6px 0;
         }
-        ha-card > .message {
-            padding: 16px;
+        /* A problem on the line. */
+        ha-card > .look-message {
+            height: 100%;
+            padding: 0 12px;
         }
 
         /* ---- The line and the whole card over it ---- */
@@ -2440,7 +2688,8 @@ var styles = [
                 --pad: 12px;
             }
             /* The narrower padding leaves 4 px before the bar, so a row's lit area and focus ring reach 2 px less. */
-            .feeder::after {
+            button.feeder::after,
+            button.feeder-main::after {
                 inset: 2px -2px;
             }
         }
@@ -2469,7 +2718,8 @@ var styles = [
                 background: color-mix(in srgb, var(--secondary-text-color) 12%, transparent);
             }
             .tile:hover,
-            .feeder:hover::after,
+            button.feeder-main:hover::after,
+            button.feeder:hover::after,
             .look-line:hover {
                 background: color-mix(in srgb, var(--secondary-text-color) 12%, transparent);
             }
@@ -2522,8 +2772,9 @@ var AdsbReceiverCard = class extends i4 {
         return;
       }
       const pane = event.currentTarget;
-      const row = event.target.closest(touch ? ".plane" : ".plane, .feeder");
-      if (!row) {
+      const target = event.target;
+      const row = target.closest(touch ? ".plane" : ".plane, .feeder");
+      if (!row || target.closest(".look-ids-button, .look-ids")) {
         this.leaveRow();
         return;
       }
@@ -2611,7 +2862,7 @@ var AdsbReceiverCard = class extends i4 {
     if (removed.length) {
       fail("removed_options", { options: removed.join(", ") });
     }
-    if (typeof config.device !== "string" || !config.device) {
+    if (config.device != null && typeof config.device !== "string" || config.icon != null && typeof config.icon !== "string" || config.icon_color != null && typeof config.icon_color !== "boolean") {
       fail("invalid_configuration");
     }
     if (!LAYOUTS.includes(config.layout ?? "full")) {
@@ -2636,6 +2887,8 @@ var AdsbReceiverCard = class extends i4 {
     }
     this.config = {
       ...config,
+      device: config.device ?? "",
+      icon: config.icon?.trim() || void 0,
       // YAML reads a title such as 1090 as a number.
       title: config.title === void 0 || config.title === null ? void 0 : String(config.title),
       feeders: Array.isArray(config.feeders) ? config.feeders.filter((feeder) => !!feeder?.entity) : []
@@ -2840,9 +3093,9 @@ var AdsbReceiverCard = class extends i4 {
     const sensors = this.sensors();
     const status = receiverStatus(hass, sensors);
     const height = heightPx(config, this.layout === "grid");
-    const card = (content) => b2`<ha-card class=${status} style="height: ${height}px">${content}</ha-card>`;
+    const card = (content, classes = `${status} ${config.icon_color === false ? "" : "tinted"}`) => b2`<ha-card class=${classes} style="height: ${height}px">${content}</ha-card>`;
     if (!hass.devices?.[config.device] || !Object.keys(sensors).length) {
-      return card(b2`<div class="message">${this.text("common.no_receiver")}</div>`);
+      return card(this.trouble(), "");
     }
     if (this.isLine()) {
       return b2`${card(this.line(sensors, status))}
@@ -2863,6 +3116,23 @@ var AdsbReceiverCard = class extends i4 {
             </div>`
     );
   }
+  /** The card when no receiver is chosen or the one chosen isn't there, with only its own icon and title over it. */
+  trouble() {
+    const { device, icon, title } = this.config;
+    const beside = this.isLine();
+    const message2 = device ? problem("missing", this.text("common.no_receiver"), { beside }) : problem("setup", this.text("common.choose_receiver"), { beside });
+    if (beside) {
+      return message2;
+    }
+    const header = icon || title?.trim() ? b2`<div class="look-header">
+                      ${this.disc()} ${title?.trim() ? b2`<span class="look-title" title=${title}>${title}</span>` : A}
+                  </div>` : A;
+    return b2`<div class="card">${header} ${message2}</div>`;
+  }
+  disc() {
+    const icon = this.config?.icon;
+    return icon ? b2`<div class="look-disc"><ha-icon .icon=${icon}></ha-icon></div>` : A;
+  }
   header(sensors, status) {
     const { config, hass } = this;
     const title = receiverName(hass, config);
@@ -2871,8 +3141,7 @@ var AdsbReceiverCard = class extends i4 {
     const titled = hasTitle(config);
     return b2`<div>
             <div class="look-header">
-                ${config.icon ? b2`<div class="look-disc"><ha-icon .icon=${config.icon}></ha-icon></div>` : A}
-                ${titled ? b2`<span class="look-title" title=${title}>${title}</span>` : sub}
+                ${this.disc()} ${titled ? b2`<span class="look-title" title=${title}>${title}</span>` : sub}
                 <span class="pill">${this.text(`status.${status}`)}</span>
                 ${this.hasAttribute("in-dialog") ? b2`<button
                               class="close"
@@ -3087,7 +3356,7 @@ var AdsbReceiverCard = class extends i4 {
       aircraft: this.aircraft && this.aircraftRead() ? this.whole(this.aircraft.aircraft.length) : this.number(sensors.aircraft_tracked),
       feeders: this.whole(this.feederList().length)
     };
-    const problem = this.text("feeders.problem");
+    const problem2 = this.text("feeders.problem");
     return b2`<div class="tabs show-${this.tabsShow}" role="tablist">
             ${this.panes().map((pane) => {
       const name = this.text(pane === "aircraft" ? "list.title" : "feeders.title");
@@ -3104,21 +3373,21 @@ var AdsbReceiverCard = class extends i4 {
                 >
                     ${this.tabsShow === "names" ? A : b2`<ha-icon .icon=${TAB_ICONS[pane]}></ha-icon>`}
                     <span class="tab-name">${name}</span><span class="count">${counts[pane]}</span>
-                    ${pane === "feeders" && this.feedersDown().length ? b2`<span class="dot error" role="img" aria-label=${problem} title=${problem}></span>` : A}
+                    ${pane === "feeders" && this.feedersDown().length ? b2`<span class="dot error" role="img" aria-label=${problem2} title=${problem2}></span>` : A}
                 </button>`;
     })}
         </div>`;
   }
   planes() {
-    const message = (key) => b2`<div class="message">${this.text(key)}</div>`;
+    const failed = () => nothingToShow("mdi:cloud-off-outline", this.text("list.failed"));
     if (receiverStatus(this.hass, this.sensors()) === "unavailable" || !hasReceiverAircraft(this.hass)) {
-      return message("list.failed");
+      return failed();
     }
     if (!this.aircraft) {
-      return this.aircraftFailed ? message("list.failed") : A;
+      return this.aircraftFailed ? failed() : A;
     }
     const { aircraft, altitude_unit } = this.aircraft;
-    return aircraft.length ? byHeard(aircraft).map((plane) => this.plane(plane, altitude_unit)) : message("list.empty");
+    return aircraft.length ? byHeard(aircraft).map((plane) => this.plane(plane, altitude_unit)) : nothingToShow("mdi:airplane-off", this.text("list.empty"));
   }
   plane(plane, unit) {
     const altitude = plane.on_ground ? this.text("list.ground") : plane.altitude === void 0 ? "\u2013" : `${this.whole(plane.altitude)} ${unit}`;
@@ -3137,23 +3406,36 @@ var AdsbReceiverCard = class extends i4 {
   }
   feeders() {
     const feeders = this.feederList();
-    return feeders.length ? feeders.map((feeder) => this.feeder(feeder)) : b2`<div class="message">${this.text("feeders.none")}</div>`;
+    return feeders.length ? feeders.map((feeder) => this.feeder(feeder)) : nothingToShow("mdi:upload-off-outline", this.text("feeders.none"));
   }
   feeder(feeder) {
-    const value = [feeder.entity, feeder.detail].filter((id) => !!id).map((id) => this.stateText(id));
-    return b2`<button class="feeder" @click=${() => this.moreInfo(feeder.entity)}>
-            <span class="dot ${feederState(this.hass.states[feeder.entity])}"></span>
+    const { states } = this.hass;
+    const ids = [feeder.entity, feeder.detail].filter((id) => !!id);
+    const missing = ids.filter((id) => !states[id]);
+    const values = (this.nameless(feeder) ? ids.filter((id) => states[id]) : ids).map((id) => this.stateText(id));
+    const content = b2`<span class="dot ${feederState(states[feeder.entity])}"></span>
             <span class="feeder-name cut">${this.feederName(feeder)}</span>
-            <span class="feeder-value cut">${value.join(", ")}</span>
-        </button>`;
+            <span class="feeder-value cut">${[...new Set(values)].join(", ")}</span>`;
+    const open = () => this.moreInfo(feeder.entity);
+    if (!missing.length) {
+      return b2`<button class="feeder" @click=${open}>${content}</button>`;
+    }
+    return b2`<div class="feeder">
+            ${states[feeder.entity] ? b2`<button class="feeder-main" @click=${open}>${content}</button>` : b2`<div class="feeder-main">${content}</div>`}
+            ${idsInfo(missing)}
+        </div>`;
+  }
+  /** Whether the feeder's entity is missing and the card has no name for it either. */
+  nameless(feeder) {
+    return !feeder.name && !this.hass?.states[feeder.entity];
   }
   stateText(entityId) {
     const entity = this.hass.states[entityId];
-    return entity ? this.hass.formatEntityState?.(entity) ?? entity.state : this.text("common.no_entity", { entity: entityId });
+    return entity ? this.hass.formatEntityState?.(entity) ?? entity.state : this.text("common.no_entity");
   }
   feederName(feeder) {
     const entity = this.hass?.states[feeder.entity];
-    return feeder.name || entity && this.hass?.formatEntityName?.(entity, [{ type: "device" }, { type: "entity" }]) || entity?.attributes.friendly_name || feeder.entity;
+    return feeder.name || entity && this.hass?.formatEntityName?.(entity, [{ type: "device" }, { type: "entity" }]) || entity?.attributes.friendly_name || (entity ? feeder.entity : this.text("common.no_entity"));
   }
   rowTip() {
     const index = this.row?.index;
@@ -3163,7 +3445,7 @@ var AdsbReceiverCard = class extends i4 {
     const aircraft = this.shownPane() === "aircraft";
     const plane = aircraft && this.aircraft ? byHeard(this.aircraft.aircraft)[index] : void 0;
     const feeder = aircraft ? void 0 : this.feederList()[index];
-    if (!plane && !feeder) {
+    if (!plane && (!feeder || this.nameless(feeder))) {
       return A;
     }
     const lines = plane ? this.planeLines(plane) : this.feederLines(feeder);
@@ -3212,7 +3494,6 @@ var AdsbReceiverCard = class extends i4 {
     const text = this.text(`status.${status}`);
     const rest = this.lineParts(sensors, status);
     const label = [text, ...rest.map((part) => part.long)].join(", ");
-    const icon = this.config?.icon;
     return b2`<div
             class="look-line look-line-inset look-fit-${this.lineFit.rest}"
             role="button"
@@ -3228,7 +3509,7 @@ var AdsbReceiverCard = class extends i4 {
       }
     }}
         >
-            ${icon ? b2`<div class="look-disc"><ha-icon .icon=${icon}></ha-icon></div>` : A}
+            ${this.disc()}
             <span class="look-line-main">${text}</span>
             ${lineRest(rest, this.lineFit)}
         </div>`;
@@ -3236,7 +3517,7 @@ var AdsbReceiverCard = class extends i4 {
   lineParts(sensors, status) {
     const down = shows(this.config, "show_feeders") ? this.feedersDown() : [];
     if (down.length) {
-      const long = down.length === 1 ? this.text("feeders.down", { name: this.feederName(down[0]) }) : this.text("feeders.several_down", { count: this.whole(down.length) });
+      const long = down.length === 1 ? this.nameless(down[0]) ? this.feederName(down[0]) : this.text("feeders.down", { name: this.feederName(down[0]) }) : this.text("feeders.several_down", { count: this.whole(down.length) });
       return [
         { short: this.whole(down.length), icon: "mdi:alert-circle", tone: "error", title: long },
         { long, tone: "error" }
@@ -3288,7 +3569,11 @@ var AdsbReceiverCard = class extends i4 {
     return formatNumber(value, this.numberFormat(), Number.isInteger(value) ? 0 : 1);
   }
   clock(time) {
-    return new Intl.DateTimeFormat(this.language(), { hour: "numeric", minute: "2-digit" }).format(time);
+    const language = this.language();
+    if (this.clockFormat?.language !== language) {
+      this.clockFormat = { language, format: new Intl.DateTimeFormat(language, { hour: "numeric", minute: "2-digit" }) };
+    }
+    return this.clockFormat.format.format(time);
   }
   numberFormat() {
     return { language: this.language(), number_format: this.hass?.locale?.number_format };

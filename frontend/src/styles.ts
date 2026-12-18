@@ -1,6 +1,6 @@
 import { css } from "lit";
 
-import { lookDialog, lookHeader, lookLine, lookPlot, lookScroll, lookTip } from "./look";
+import { lookDialog, lookHeader, lookLine, lookMessage, lookPlot, lookScroll, lookTip } from "./look";
 
 export const styles = [
     lookHeader,
@@ -9,6 +9,7 @@ export const styles = [
     lookTip,
     lookLine,
     lookDialog,
+    lookMessage,
     css`
         :host {
             display: block;
@@ -16,13 +17,15 @@ export const styles = [
 
         ha-card {
             --tone: var(--secondary-text-color);
-            --look-state: var(--tone);
             /* ha-card's own transition covers every property, so a change in the card's height would slide. */
             transition: none;
             box-sizing: border-box;
             overflow: hidden;
             container: adsb-receiver / inline-size;
             font-variant-numeric: tabular-nums;
+        }
+        ha-card.tinted {
+            --look-state: var(--tone);
         }
         ha-card.receiving {
             --tone: var(--success-color, #43a047);
@@ -432,31 +435,41 @@ export const styles = [
             font-size: 13px;
             color: var(--secondary-text-color);
         }
+        /* A row with the info button of a missing entity after it. */
+        .feeder-main {
+            flex: 1 1 0;
+            min-width: 0;
+            height: 100%;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            position: relative;
+        }
         /* The lit area, 4 px past the row's texts and 2 px off the rules. */
-        .feeder::after {
+        button.feeder::after,
+        button.feeder-main::after {
             content: "";
             position: absolute;
             inset: 2px -4px;
             border-radius: 8px;
             pointer-events: none;
         }
-        .feeder:focus-visible {
+        button.feeder:focus-visible,
+        button.feeder-main:focus-visible {
             outline: none;
         }
-        .feeder:focus-visible::after {
+        button.feeder:focus-visible::after,
+        button.feeder-main:focus-visible::after {
             outline: 2px solid var(--primary-color);
         }
 
-        .message {
-            font-size: 13px;
-            line-height: 20px;
-            color: var(--secondary-text-color);
-        }
-        .pane .message {
+        .pane > .look-message {
             padding: 6px 0;
         }
-        ha-card > .message {
-            padding: 16px;
+        /* A problem on the line. */
+        ha-card > .look-message {
+            height: 100%;
+            padding: 0 12px;
         }
 
         /* ---- The line and the whole card over it ---- */
@@ -503,7 +516,8 @@ export const styles = [
                 --pad: 12px;
             }
             /* The narrower padding leaves 4 px before the bar, so a row's lit area and focus ring reach 2 px less. */
-            .feeder::after {
+            button.feeder::after,
+            button.feeder-main::after {
                 inset: 2px -2px;
             }
         }
@@ -532,7 +546,8 @@ export const styles = [
                 background: color-mix(in srgb, var(--secondary-text-color) 12%, transparent);
             }
             .tile:hover,
-            .feeder:hover::after,
+            button.feeder-main:hover::after,
+            button.feeder:hover::after,
             .look-line:hover {
                 background: color-mix(in srgb, var(--secondary-text-color) 12%, transparent);
             }
