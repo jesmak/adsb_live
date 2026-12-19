@@ -25,6 +25,7 @@ from .const import CONF_ALTITUDE_UNIT, CONF_LANGUAGE, DEFAULT_ALTITUDE_UNIT, DOM
 from .coordinator import (
     AdsbConfigEntry,
     AdsbRuntimeData,
+    AircraftFile,
     FeedCoordinator,
     Receiver,
     ReceiverAircraft,
@@ -72,6 +73,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: AdsbConfigEntry) -> bool
 
     # A receiver saved before the setting existed in the integration uses the default.
     altitude_unit = entry.data.get(CONF_ALTITUDE_UNIT, DEFAULT_ALTITUDE_UNIT)
+    aircraft_file = AircraftFile(client, url)
     entry.runtime_data = AdsbRuntimeData(
         receiver_client=client,
         adsb_fi=hass.data[ADSB_FI_CLIENT],
@@ -81,7 +83,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: AdsbConfigEntry) -> bool
         texts=await async_load_texts(hass, entry.data[CONF_LANGUAGE]),
         altitude_unit=altitude_unit,
         stats=StatsCoordinator(hass, entry, client, url),
-        heard=ReceiverAircraft(hass, client, url, altitude_unit),
+        aircraft_file=aircraft_file,
+        heard=ReceiverAircraft(hass, aircraft_file, altitude_unit),
         types=TypeKinds(hass, client, url),
     )
     for subentry in entry.subentries.values():

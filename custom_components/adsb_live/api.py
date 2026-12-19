@@ -108,11 +108,12 @@ async def _get(
                     raise AdsbError(f"HTTP {response.status} from {source}")
                 return await read(response)
     except (aiohttp.ClientError, TimeoutError, ValueError) as err:
-        if name:
-            # A named source's error gives only its type, and leaves the cause out of the chain, since aiohttp
-            # writes the URL into some of its messages, and a debug log prints the cause with its traceback.
-            raise AdsbError(f"Request to {source} failed: {type(err).__name__}") from None
-        raise AdsbError(f"Request to {source} failed: {err!r}") from err
+        if not name:
+            raise AdsbError(f"Request to {source} failed: {err!r}") from err
+        # A named source's error gives only its type, and is raised outside the handler so that the cause isn't in
+        # its chain either, since aiohttp writes the URL into some of its messages, and a debug log prints the chain.
+        failure = f"Request to {source} failed: {type(err).__name__}"
+    raise AdsbError(failure)
 
 
 class ReceiverClient:
@@ -257,7 +258,7 @@ class DetailsClient:
         return value
 
     async def _fetch_route(self, callsign: str) -> list[Airport] | None:
-        url = f"{ROUTES_URL}/{quote(callsign[:2])}/{quote(callsign)}.json"
+        url = f"{ROUTES_URL}/{quote(callsign[:2], safe='')}/{quote(callsign, safe='')}.json"
         try:
             data = await get_json(self._session, url, self._headers, DETAILS_TIMEOUT_SECONDS, "the route data")
         except AdsbNotFound:
@@ -275,7 +276,7 @@ class DetailsClient:
         return airports if len(airports) >= 2 else None
 
     async def _fetch_photo(self, hex_code: str) -> Photo | None:
-        url = f"{PLANESPOTTERS_API}/{quote(hex_code)}"
+        url = f"{PLANESPOTTERS_API}/{quote(hex_code, safe='')}"
         try:
             data = await get_json(self._session, url, self._headers, DETAILS_TIMEOUT_SECONDS, "Planespotters")
         except AdsbNotFound:
@@ -286,7 +287,12 @@ class DetailsClient:
                 continue
             image = item.get("thumbnail_large") or item.get("thumbnail") or {}
             src, link, photographer = image.get("src") if isinstance(image, dict) else None, item.get("link"), item.get("photographer")
-            if all(isinstance(value, str) and value for value in (src, link, photographer)):
+            # The card shows the picture and links to its page, so neither may be an http: or javascript: address.
+            if (
+                all(isinstance(value, str) and value.startswith("https://") for value in (src, link))
+                and isinstance(photographer, str)
+                and photographer
+            ):
                 return Photo(src, link, photographer)
         return None
 

@@ -483,6 +483,15 @@ describe("adsb-receiver-card", () => {
             expect(one(element, ".row-tip")).toBeNull();
         });
 
+        it("moves along a row without the card being drawn again", async () => {
+            const element = await card(hass());
+            await point(element, ".plane");
+            const drawn = vi.spyOn(element as unknown as { render: () => unknown }, "render");
+            await point(element, ".plane");
+            expect(drawn).not.toHaveBeenCalled();
+            expect(one(element, ".row-tip")).not.toBeNull();
+        });
+
         it("tells a feeder's status and detail to a mouse, but not to a touch", async () => {
             const element = await card(fed(), { show_aircraft: false });
             await point(element, ".feeder", "pointerdown", "touch");

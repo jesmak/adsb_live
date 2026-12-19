@@ -19,7 +19,7 @@ from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker, AiohttpClientMockResponse
 
-from custom_components.adsb_live.api import ADSB_FI_API, AdsbFiClient, RequestSpacing
+from custom_components.adsb_live.api import ADSB_FI_API, AdsbError, AdsbFiClient, RequestSpacing, get_json
 from custom_components.adsb_live.colors import UNKNOWN_COLOR
 from custom_components.adsb_live.const import DOMAIN
 
@@ -226,6 +226,17 @@ async def test_an_adsb_fi_error_naming_its_url_doesnt_put_the_url_in_the_log(
         assert part not in caplog.text, "the area's centre stays out of the log"
 
 
+async def test_a_named_sources_error_isnt_chained_to_aiohttps(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
+    aioclient_mock.get(ADSB_FI_URL, exc=aiohttp.ClientConnectionError(f"Connection timeout to host {ADSB_FI_URL}"))
+
+    with pytest.raises(AdsbError) as raised:
+        await get_json(async_get_clientsession(hass), ADSB_FI_URL, name="adsb.fi")
+
+    assert str(raised.value) == "Request to adsb.fi failed: ClientConnectionError"
+    assert raised.value.__cause__ is None
+    assert raised.value.__context__ is None
+
+
 async def test_a_feed_whose_queries_work_logs_nothing_about_anothers(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -413,32 +424,46 @@ async def test_a_cancelled_wait_for_adsb_fi_leaves_the_turn_free() -> None:
 
 
 async def test_a_feed_and_the_health_sensors_are_unavailable_when_readsb_has_stopped_writing(
-    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """readsb leaves aircraft.json and stats.json behind when it stops: old files aren't shown as live."""
-    stopped = time.time() - 600
+    """readsb leaves aircraft.json and stats.json behind when it stops: files whose time stays the same aren't shown as live.
+
+    The receiver's clock is an hour off, which is no sign of a stopped receiver.
+    """
+    clock = [1000.0]
+    monkeypatch.setattr("custom_components.adsb_live.coordinator.monotonic", lambda: clock[0])
+    written = time.time() - 3600
     aioclient_mock.get(f"{RECEIVER_URL}/data/receiver.json", json=RECEIVER)
-    aioclient_mock.get(f"{RECEIVER_URL}/data/aircraft.json", json={**local_aircraft(), "now": stopped})
-    aioclient_mock.get(f"{RECEIVER_URL}/data/stats.json", json={**stats(), "now": stopped})
+    aioclient_mock.get(f"{RECEIVER_URL}/data/aircraft.json", json={**local_aircraft(), "now": written})
+    aioclient_mock.get(f"{RECEIVER_URL}/data/stats.json", json={**stats(), "now": written})
     entry = receiver_entry(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
+    feed = next(iter(entry.runtime_data.feeds.values()))
 
+    async def refresh() -> None:
+        await feed.async_refresh()
+        await entry.runtime_data.stats.async_refresh()
+        await hass.async_block_till_done()
+
+    clock[0] += 120
+    await refresh()
+    assert hass.states.get("sensor.aircraft_near_tampere").state == "3"
+    assert hass.states.get("sensor.ads_b_messages_per_second").state == "25.1"
+
+    clock[0] += 5
+    await refresh()
     assert hass.states.get("sensor.aircraft_near_tampere").state == STATE_UNAVAILABLE
+    assert hass.states.get("sensor.ads_b_messages_per_second").state == "25.1", "stats.json is written only every minute"
+
+    clock[0] += 60
+    await refresh()
     assert hass.states.get("sensor.ads_b_messages_per_second").state == STATE_UNAVAILABLE
 
-
-async def test_files_short_of_their_age_limits_still_count_as_live(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
-    """A clock a little off, or stats.json between two writes, isn't a stopped receiver."""
-    aioclient_mock.get(f"{RECEIVER_URL}/data/receiver.json", json=RECEIVER)
-    aioclient_mock.get(f"{RECEIVER_URL}/data/aircraft.json", json={**local_aircraft(), "now": time.time() - 60})
-    aioclient_mock.get(f"{RECEIVER_URL}/data/stats.json", json={**stats(), "now": time.time() - 120})
-    entry = receiver_entry(hass)
-    assert await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
-
-    assert hass.states.get("sensor.ads_b_messages_per_second").state == "25.1"
-    assert hass.states.get("sensor.aircraft_near_tampere").state == "3"
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(f"{RECEIVER_URL}/data/aircraft.json", json={**local_aircraft(), "now": written + 200})
+    await refresh()
+    assert hass.states.get("sensor.aircraft_near_tampere").state == "3", "written again"
 
 
 async def test_an_update_under_way_when_the_entry_unloads_logs_no_error(
@@ -465,6 +490,7 @@ async def test_an_update_under_way_when_the_entry_unloads_logs_no_error(
     coordinator = next(iter(entry.runtime_data.feeds.values()))
 
     unload_during_request = True
+    entry.runtime_data.aircraft_file._data = None
     await hass.services.async_call("homeassistant", "update_entity", {"entity_id": "sensor.aircraft_near_tampere"}, blocking=True)
     await hass.async_block_till_done()
 

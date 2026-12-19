@@ -2024,7 +2024,25 @@ function receiverDevices(hass) {
   const devices = Object.values(hass.entities ?? {}).filter((entry) => entry?.platform === PLATFORM && entry.translation_key === "messages_per_second" && entry.device_id).map((entry) => entry?.device_id).filter((device) => hass.devices?.[device]?.manufacturer === RECEIVER_MANUFACTURER);
   return [...new Set(devices)];
 }
+var sensorsByRegistry = /* @__PURE__ */ new WeakMap();
 function receiverSensors(hass, device) {
+  const registry = hass.entities;
+  if (!registry) {
+    return {};
+  }
+  let byDevice = sensorsByRegistry.get(registry);
+  if (!byDevice) {
+    byDevice = /* @__PURE__ */ new Map();
+    sensorsByRegistry.set(registry, byDevice);
+  }
+  let found = byDevice.get(device);
+  if (!found) {
+    found = findSensors(hass, device);
+    byDevice.set(device, found);
+  }
+  return found;
+}
+function findSensors(hass, device) {
   const found = {};
   for (const entry of Object.values(hass.entities ?? {})) {
     const key = entry?.translation_key;
@@ -2780,12 +2798,14 @@ var AdsbReceiverCard = class extends i4 {
       }
       const card = pane.parentElement.getBoundingClientRect();
       const box = row.getBoundingClientRect();
-      this.row = {
-        index: [...pane.children].indexOf(row),
-        x: event.clientX - card.left,
-        top: box.top - card.top,
-        bottom: box.bottom - card.top
-      };
+      const index = [...pane.children].indexOf(row);
+      const at = { x: event.clientX - card.left, top: box.top - card.top, bottom: box.bottom - card.top };
+      if (this.row?.index === index) {
+        Object.assign(this.row, at);
+        this.placeRowTip();
+      } else {
+        this.row = { index, ...at };
+      }
       if (touch) {
         window.addEventListener("pointerdown", this.touchElsewhere, true);
       }

@@ -91,10 +91,32 @@ def test_each_kind_reads_its_connection_and_detail(status: Any, data: dict[str, 
     assert status(data) == expected
 
 
-def test_piaware_stopped_is_not_connected_on_its_last_file() -> None:
-    """The web server goes on serving the status piaware last wrote."""
-    with pytest.raises(UpdateFailed, match="piaware may have stopped"):
-        flightaware_status(piaware(time=(time.time() - 300) * 1000))
+async def test_piaware_stopped_is_unavailable_on_its_last_file(
+    hass: HomeAssistant, receiver_api: AiohttpClientMocker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The web server goes on serving the status piaware last wrote. Its machine's clock an hour off is no sign of that."""
+    clock = [1000.0]
+    monkeypatch.setattr("custom_components.adsb_live.coordinator.monotonic", lambda: clock[0])
+    status = piaware(time=(time.time() - 3600) * 1000)
+    receiver_api.get(f"{PIAWARE_URL}/status.json", json=status)
+    entry = with_feeders(hass, ALL_FEEDERS[1])
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get("binary_sensor.flightaware_connection").state == STATE_ON
+    coordinator = next(iter(entry.runtime_data.feeders.values()))
+
+    clock[0] += 120
+    await coordinator.async_refresh()
+    assert coordinator.last_update_success
+    clock[0] += 1
+    await coordinator.async_refresh()
+    assert not coordinator.last_update_success
+    assert "piaware may have stopped" in str(coordinator.last_exception)
+
+    receiver_api.clear_requests()
+    receiver_api.get(f"{PIAWARE_URL}/status.json", json={**status, "time": status["time"] + 5000})
+    await coordinator.async_refresh()
+    assert coordinator.last_update_success, "written again"
 
 
 @pytest.mark.parametrize(

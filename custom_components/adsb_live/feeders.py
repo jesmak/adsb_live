@@ -21,10 +21,10 @@ from homeassistant.const import CONF_URL
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
-from homeassistant.util import dt as dt_util
 
 from .api import AdsbError, get_json, normalize_url, without_login
 from .const import DOMAIN
+from .coordinator import FileTime
 
 if TYPE_CHECKING:
     from .coordinator import AdsbConfigEntry
@@ -38,7 +38,7 @@ ADSB_FI_MYIP = "https://api.adsb.fi/v1/myip"
 ADSB_LOL_ME = "https://api.adsb.lol/0/me"
 
 # piaware writes status.json every few seconds, and the web server goes on serving the last one after piaware stops.
-# Older than this, piaware has stopped. The margin leaves room for its machine's clock to differ from Home Assistant's.
+# When the time in it hasn't changed for this long, piaware has stopped.
 PIAWARE_MAX_AGE_SECONDS = 120
 
 # piaware's MLAT status by its colour: green when synchronised, amber while starting or out of sync with the receivers
@@ -82,9 +82,6 @@ def flightaware_status(data: Mapping[str, Any]) -> FeederStatus:
     written_ms = data.get("time")
     if not isinstance(written_ms, (int, float)) or isinstance(written_ms, bool):
         raise UpdateFailed("Unexpected answer from FlightAware: no time")
-    age = dt_util.utcnow().timestamp() - written_ms / 1000
-    if age > PIAWARE_MAX_AGE_SECONDS:
-        raise UpdateFailed(f"FlightAware's status.json was last written {round(age)} s ago, so piaware may have stopped")
     adept = data.get("adept")
     mlat = data.get("mlat")
     connected = isinstance(adept, Mapping) and adept.get("status") == "green"
@@ -122,11 +119,13 @@ class FeederKind:
     # A feeder on your network has an address, and its file under it. One online is asked at its fixed address.
     file: str | None = None
     address: str | None = None
+    # What writes the file, with the time in its `time`, when the file stays behind after the writer stops.
+    writer: str | None = None
 
 
 FEEDER_KINDS: dict[str, FeederKind] = {
     "flightradar24": FeederKind("Flightradar24", flightradar24_status, 60, "reported_aircraft", file="monitor.json"),
-    "flightaware": FeederKind("FlightAware", flightaware_status, 60, "mlat_status", file="status.json"),
+    "flightaware": FeederKind("FlightAware", flightaware_status, 60, "mlat_status", file="status.json", writer="piaware"),
     "adsb_fi": FeederKind("adsb.fi", adsb_fi_status, 120, "mlat_peers", address=ADSB_FI_MYIP),
     # adsb.lol allows 500 requests a day to /0/me from an address. Every 2 minutes is 720, every 5 minutes 288.
     "adsb_lol": FeederKind("adsb.lol", adsb_lol_status, 300, "mlat_peers", address=ADSB_LOL_ME),
@@ -138,8 +137,10 @@ def feeder_url(url: str, file: str) -> str:
     return normalize_url(url).removesuffix(f"/{file}")
 
 
-async def fetch_status(session: aiohttp.ClientSession, kind: FeederKind, url: str | None, user_agent: str) -> FeederStatus:
-    """The feeder's status. Raises UpdateFailed when it can't be read."""
+async def fetch_status(
+    session: aiohttp.ClientSession, kind: FeederKind, url: str | None, user_agent: str, file_time: FileTime | None = None
+) -> FeederStatus:
+    """The feeder's status. Raises UpdateFailed when it can't be read, or when `file_time` finds the file left behind."""
     # Named by the kind, so an address with a login never reaches the log.
     address = f"{url}/{kind.file}" if kind.file else kind.address
     headers = None if kind.file else {"User-Agent": user_agent}
@@ -147,7 +148,10 @@ async def fetch_status(session: aiohttp.ClientSession, kind: FeederKind, url: st
         data = await get_json(session, address or "", headers, name=kind.name)
     except AdsbError as err:
         raise UpdateFailed(str(err)) from err
-    return kind.status(data)
+    status = kind.status(data)
+    if file_time:
+        file_time.check(data.get("time"))
+    return status
 
 
 class FeederCoordinator(DataUpdateCoordinator[FeederStatus]):
@@ -168,6 +172,9 @@ class FeederCoordinator(DataUpdateCoordinator[FeederStatus]):
         self._session = session
         self._user_agent = user_agent
         self._url: str | None = subentry.data.get(CONF_URL)
+        self._file_time = (
+            FileTime(f"{self.kind.name}'s {self.kind.file}", self.kind.writer, PIAWARE_MAX_AGE_SECONDS) if self.kind.writer else None
+        )
 
     @property
     def device_info(self) -> DeviceInfo:
@@ -182,4 +189,4 @@ class FeederCoordinator(DataUpdateCoordinator[FeederStatus]):
         )
 
     async def _async_update_data(self) -> FeederStatus:
-        return await fetch_status(self._session, self.kind, self._url, self._user_agent)
+        return await fetch_status(self._session, self.kind, self._url, self._user_agent, self._file_time)

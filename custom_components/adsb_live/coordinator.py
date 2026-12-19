@@ -47,8 +47,8 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 # readsb writes aircraft.json every second and stats.json every minute. When it stops, it deletes only
-# receiver.json, and the web server goes on serving the last of the others. Older than this, they are stale.
-# The margins leave room for the receiver's clock to differ from Home Assistant's.
+# receiver.json, and the web server goes on serving the last of the others. A file whose own time hasn't changed for
+# this long is stale. The margins leave room for a slow write and for the polls' own timing.
 AIRCRAFT_MAX_AGE_SECONDS = 120
 STATS_MAX_AGE_SECONDS = 180
 
@@ -57,9 +57,9 @@ STATS_MAX_AGE_SECONDS = 180
 # or one that failed, don't count as leaving.
 EVENT_REARM_SECONDS = 10 * 60
 
-# The receiver's own aircraft are read for its list only while a card with them is open, and an answer is kept this
-# long, so that dashboards open side by side ask readsb once. readsb writes aircraft.json every second.
-HEARD_CACHE_SECONDS = 5
+# aircraft.json is read at most once in this time, so feeds and dashboards open side by side ask readsb once, while
+# readsb writes it every second.
+AIRCRAFT_SHARE_SECONDS = 5
 
 # tar1090's table of aircraft types changes only with ultrafeeder's database, so it is read again once a day, and an hour
 # after it couldn't be read, as when the receiver has no tar1090.
@@ -68,14 +68,30 @@ TYPES_RETRY_SECONDS = 3600
 EVENT_TYPES = ("emergency", "military", "overhead")
 
 
-def check_written_lately(data: dict[str, Any], max_age_seconds: float, name: str) -> None:
-    """Raises UpdateFailed when readsb hasn't written the file in `max_age_seconds`, by the time in it."""
-    written = number(data.get("now"))
-    if written is None:
-        raise UpdateFailed(f"No time in the receiver's {name}")
-    age = dt_util.utcnow().timestamp() - written
-    if age > max_age_seconds:
-        raise UpdateFailed(f"The receiver's {name} was last written {round(age)} s ago, so readsb may have stopped")
+class FileTime:
+    """Tells a file that is still written from one left behind, by whether the time written in it moves on.
+
+    The time is only compared with its earlier values, on Home Assistant's monotonic clock, as the writer's clock
+    needn't agree with Home Assistant's. So a file left behind before Home Assistant started counts as written until
+    `max_age_seconds` have passed.
+    """
+
+    def __init__(self, name: str, writer: str, max_age_seconds: float) -> None:
+        self._name = name
+        self._writer = writer
+        self._max_age = max_age_seconds
+        self._written: float | None = None
+        self._seen_at = 0.0
+
+    def check(self, written: Any) -> None:
+        """Raises UpdateFailed when `written`, the file's time, is missing or hasn't changed in `max_age_seconds`."""
+        if (written := number(written)) is None:
+            raise UpdateFailed(f"No time in {self._name}")
+        now = monotonic()
+        if written != self._written:
+            self._written, self._seen_at = written, now
+        elif (age := now - self._seen_at) > self._max_age:
+            raise UpdateFailed(f"{self._name} hasn't changed in {round(age)} s, so {self._writer} may have stopped")
 
 
 def event_data(plane: Aircraft, distance_km: float, unit: str) -> dict[str, Any]:
@@ -138,6 +154,7 @@ class AdsbRuntimeData:
     # "m" or "ft", for altitudes and vertical rates in the feeds.
     altitude_unit: str
     stats: StatsCoordinator
+    aircraft_file: AircraftFile
     heard: ReceiverAircraft
     types: TypeKinds
     feeds: dict[str, FeedCoordinator] = field(default_factory=dict)
@@ -158,39 +175,62 @@ class StatsCoordinator(DataUpdateCoordinator[dict[str, float | None]]):
         )
         self._client = client
         self._url = url
+        self._file_time = FileTime("The receiver's stats.json", "readsb", STATS_MAX_AGE_SECONDS)
 
     async def _async_update_data(self) -> dict[str, float | None]:
         try:
             stats = await self._client.stats(self._url)
         except AdsbError as err:
             raise UpdateFailed(str(err)) from err
-        check_written_lately(stats, STATS_MAX_AGE_SECONDS, "stats.json")
+        self._file_time.check(stats.get("now"))
         return receiver_health(stats)
+
+
+class AircraftFile:
+    """The receiver's aircraft.json, which every feed and the receiver's own list share."""
+
+    def __init__(self, client: ReceiverClient, url: str) -> None:
+        self._client = client
+        self._url = url
+        self._lock = asyncio.Lock()
+        self._file_time = FileTime("The receiver's aircraft.json", "readsb", AIRCRAFT_MAX_AGE_SECONDS)
+        self._data: dict[str, Any] | None = None
+        self._read_at = 0.0
+
+    async def get(self) -> dict[str, Any]:
+        """The file as it was read in the last AIRCRAFT_SHARE_SECONDS. Raises AdsbError or UpdateFailed when it can't be read.
+
+        Callers only read it, as they may have it at the same time.
+        """
+        async with self._lock:
+            if self._data is None or monotonic() - self._read_at >= AIRCRAFT_SHARE_SECONDS:
+                data = await self._client.aircraft(self._url)
+                self._file_time.check(data.get("now"))
+                self._data = data
+                # From the answer, so that a call waiting behind a slow read gets that read's answer.
+                self._read_at = monotonic()
+            return self._data
 
 
 class ReceiverAircraft:
     """The receiver's own aircraft for its list, read from aircraft.json when asked, as the action get_receiver_aircraft answers."""
 
-    def __init__(self, hass: HomeAssistant, client: ReceiverClient, url: str, unit: str) -> None:
+    def __init__(self, hass: HomeAssistant, file: AircraftFile, unit: str) -> None:
         self._hass = hass
-        self._client = client
-        self._url = url
+        self._file = file
         self._unit = unit
         self._lock = asyncio.Lock()
-        self._answer: dict[str, Any] | None = None
-        self._read_at = 0.0
+        self._read: dict[str, Any] | None = None
+        self._answer: dict[str, Any] = {}
 
     async def get(self) -> dict[str, Any]:
         """{"aircraft": [...], "altitude_unit": unit}. Raises AdsbError, UpdateFailed or ValueError when it can't be read."""
         async with self._lock:
-            if self._answer is not None and monotonic() - self._read_at < HEARD_CACHE_SECONDS:
-                return self._answer
-            data = await self._client.aircraft(self._url)
-            check_written_lately(data, AIRCRAFT_MAX_AGE_SECONDS, "aircraft.json")
-            heard = await self._hass.async_add_executor_job(heard_aircraft, data, self._unit)
-            self._answer = {"aircraft": heard, "altitude_unit": self._unit}
-            # From the answer, so that a call waiting behind a slow read gets that read's answer.
-            self._read_at = monotonic()
+            data = await self._file.get()
+            if data is not self._read:
+                heard = await self._hass.async_add_executor_job(heard_aircraft, data, self._unit)
+                self._answer = {"aircraft": heard, "altitude_unit": self._unit}
+                self._read = data
             return self._answer
 
 
@@ -231,7 +271,8 @@ class AircraftEvent:
 @dataclass(frozen=True)
 class FeedData:
     features: list[dict[str, Any]]
-    updated: datetime
+    # When the data last changed, as the state is written only then.
+    updated: datetime = field(compare=False)
     count: int
     # Whether some aircraft in the feed has no altitude, which the legend then explains.
     unknown_altitude: bool
@@ -255,6 +296,7 @@ class FeedCoordinator(DataUpdateCoordinator[FeedData]):
             config_entry=entry,
             name=f"{DOMAIN} {subentry.title}",
             update_interval=timedelta(seconds=subentry.data[CONF_REFRESH_SECONDS]),
+            always_update=False,
         )
         self.subentry = subentry
         self.feed_config = FeedConfig.from_data(subentry.data)
@@ -276,10 +318,9 @@ class FeedCoordinator(DataUpdateCoordinator[FeedData]):
     async def _async_update_data(self) -> FeedData:
         runtime = self.runtime
         try:
-            data = await runtime.receiver_client.aircraft(runtime.receiver.url)
+            data = await runtime.aircraft_file.get()
         except AdsbError as err:
             raise UpdateFailed(str(err)) from err
-        check_written_lately(data, AIRCRAFT_MAX_AGE_SECONDS, "aircraft.json")
         remote = await self._adsb_fi(runtime.adsb_fi) if self.feed_config.adsb_fi else None
         types = await runtime.types.get()
         # A busy area's aircraft take a tenth of a second or more to build, too long for the event loop. The coordinator

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import time
 from datetime import timedelta
 from typing import Any
 
@@ -260,6 +261,8 @@ EVENTFUL = {"461f00": {"lat": 61.49, "lon": 23.75, "dbFlags": 1}, "46a1b2": {"sq
 async def refresh(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, coordinator: FeedCoordinator, aircraft: dict[str, Any]) -> None:
     aioclient_mock.clear_requests()
     mock_receiver(aioclient_mock, aircraft)
+    # Read again, rather than shared with a read a moment ago.
+    coordinator.runtime.aircraft_file._data = None
     await coordinator.async_refresh()
     await hass.async_block_till_done()
 
@@ -631,3 +634,33 @@ async def test_a_jump_left_out_for_the_feeds_hold_is_believed_with_a_new_trail(
     features = await update(61.0)
     assert features["aircraft:461f00"]["geometry"]["coordinates"] == [23.7, 61.0], "believed after the hold"
     assert "aircraft:461f00/trail" not in features, "its trail starts anew at the believed position"
+
+
+async def test_a_photo_or_page_that_isnt_https_is_no_photo(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
+    photo = copy.deepcopy(PHOTO)
+    photo["photos"][0]["link"] = "javascript:alert(1)"
+    mock_receiver(aioclient_mock)
+    mock_details(aioclient_mock, photo=photo)
+    feed, _ = await set_up(hass)
+    assert [row["label"] for row in await details(hass, feed, "46a1b2")] == ["Route"]
+
+
+async def test_a_callsign_is_one_part_of_the_route_address(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
+    mock_receiver(aioclient_mock, aircraft_with(**{"46a1b2": {"flight": "E/A123  "}}))
+    aioclient_mock.get(f"{ROUTES_URL}/E%2F/E%2FA123.json", json=ROUTE)
+    aioclient_mock.get(f"{PLANESPOTTERS_API}/46a1b2", status=404)
+    feed, _ = await set_up(hass)
+    assert [row["label"] for row in await details(hass, feed, "46a1b2")] == ["Route"]
+
+
+async def test_a_feed_that_stays_empty_isnt_written_again(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
+    empty = {"now": time.time(), "aircraft": []}
+    mock_receiver(aioclient_mock, empty)
+    _, coordinator = await set_up(hass)
+    written = hass.states.get(FEED_ENTITY).last_reported
+
+    await refresh(hass, aioclient_mock, coordinator, {**empty, "now": empty["now"] + 15})
+    assert hass.states.get(FEED_ENTITY).last_reported == written
+
+    await refresh(hass, aioclient_mock, coordinator, local_aircraft())
+    assert hass.states.get(FEED_ENTITY).state == "3"

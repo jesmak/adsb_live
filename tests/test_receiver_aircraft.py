@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import copy
 from typing import Any
 
 import pytest
@@ -15,6 +14,7 @@ from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
 from custom_components.adsb_live.aircraft import heard_aircraft
 from custom_components.adsb_live.api import AdsbError
 from custom_components.adsb_live.const import DOMAIN
+from custom_components.adsb_live.coordinator import AircraftFile
 
 from .conftest import ADSB_FI_URL, RECEIVER, RECEIVER_URL, adsb_fi_aircraft, local_aircraft, receiver_entry, stats
 
@@ -171,25 +171,32 @@ async def test_a_receiver_that_isnt_running_is_no_receiver(hass: HomeAssistant, 
     assert raised.value.translation_key == "unknown_receiver"
 
 
-async def test_answers_are_kept_for_a_few_seconds(
+def aircraft_file(hass: HomeAssistant) -> AircraftFile:
+    """The receiver's aircraft.json, with the read its feed made at setup forgotten."""
+    file = hass.config_entries.async_entries(DOMAIN)[0].runtime_data.aircraft_file
+    file._data = None
+    return file
+
+
+async def test_answers_are_kept_for_a_few_seconds_and_shared_with_the_feeds(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    device = await set_up(hass, aioclient_mock)
     clock = [1000.0]
     monkeypatch.setattr("custom_components.adsb_live.coordinator.monotonic", lambda: clock[0])
+    device = await set_up(hass, aioclient_mock)
     before = aircraft_json_calls(aioclient_mock)
-    await receiver_aircraft(hass, device)
+    assert before == 1, "the receiver's health and its feed"
     clock[0] += 4.9
     await receiver_aircraft(hass, device)
-    assert aircraft_json_calls(aioclient_mock) == before + 1
+    assert aircraft_json_calls(aioclient_mock) == before, "the feed's read"
     clock[0] += 0.2
     await receiver_aircraft(hass, device)
-    assert aircraft_json_calls(aioclient_mock) == before + 2
+    assert aircraft_json_calls(aioclient_mock) == before + 1
 
 
 async def test_calls_side_by_side_read_the_receiver_once(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
     device = await set_up(hass, aioclient_mock)
-    heard = hass.config_entries.async_entries(DOMAIN)[0].runtime_data.heard
+    file = aircraft_file(hass)
     reads = []
 
     async def slow_read(url: str) -> dict[str, Any]:
@@ -198,7 +205,7 @@ async def test_calls_side_by_side_read_the_receiver_once(hass: HomeAssistant, ai
         await asyncio.sleep(0.01)
         return local_aircraft()
 
-    heard._client.aircraft = slow_read  # type: ignore[method-assign]
+    file._client.aircraft = slow_read  # type: ignore[method-assign]
     first, second = await asyncio.gather(receiver_aircraft(hass, device), receiver_aircraft(hass, device))
     assert first == second
     assert len(reads) == 1
@@ -208,7 +215,7 @@ async def test_a_slow_read_counts_its_seconds_from_its_answer(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     device = await set_up(hass, aioclient_mock)
-    heard = hass.config_entries.async_entries(DOMAIN)[0].runtime_data.heard
+    file = aircraft_file(hass)
     clock = [1000.0]
     monkeypatch.setattr("custom_components.adsb_live.coordinator.monotonic", lambda: clock[0])
     reads = []
@@ -219,7 +226,7 @@ async def test_a_slow_read_counts_its_seconds_from_its_answer(
         clock[0] += 6
         return local_aircraft()
 
-    heard._client.aircraft = read_taking_six_seconds  # type: ignore[method-assign]
+    file._client.aircraft = read_taking_six_seconds  # type: ignore[method-assign]
     # The second call waits for the first's answer and gets it, though the read took longer than the answer is kept.
     await asyncio.gather(receiver_aircraft(hass, device), receiver_aircraft(hass, device))
     assert len(reads) == 1
@@ -227,7 +234,7 @@ async def test_a_slow_read_counts_its_seconds_from_its_answer(
 
 async def test_a_failure_isnt_kept(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
     device = await set_up(hass, aioclient_mock)
-    heard = hass.config_entries.async_entries(DOMAIN)[0].runtime_data.heard
+    file = aircraft_file(hass)
     answers: list[Any] = [None, local_aircraft()]
 
     async def failing_then_answering(url: str) -> dict[str, Any]:
@@ -236,7 +243,7 @@ async def test_a_failure_isnt_kept(hass: HomeAssistant, aioclient_mock: AiohttpC
             raise AdsbError("The receiver couldn't be reached")
         return answer
 
-    heard._client.aircraft = failing_then_answering  # type: ignore[method-assign]
+    file._client.aircraft = failing_then_answering  # type: ignore[method-assign]
     with pytest.raises(HomeAssistantError):
         await receiver_aircraft(hass, device)
     # Right after the failure, well within the 5 seconds an answer is kept, the receiver is read again.
@@ -248,7 +255,7 @@ async def test_a_failure_after_an_answer_has_gone_stale_reads_again(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     device = await set_up(hass, aioclient_mock)
-    heard = hass.config_entries.async_entries(DOMAIN)[0].runtime_data.heard
+    file = aircraft_file(hass)
     clock = [1000.0]
     monkeypatch.setattr("custom_components.adsb_live.coordinator.monotonic", lambda: clock[0])
     answers: list[Any] = [local_aircraft(), None, local_aircraft()]
@@ -259,7 +266,7 @@ async def test_a_failure_after_an_answer_has_gone_stale_reads_again(
             raise AdsbError("The receiver couldn't be reached")
         return answer
 
-    heard._client.aircraft = answering_failing_answering  # type: ignore[method-assign]
+    file._client.aircraft = answering_failing_answering  # type: ignore[method-assign]
     await receiver_aircraft(hass, device)
     clock[0] += 6
     with pytest.raises(HomeAssistantError):
@@ -272,13 +279,22 @@ async def test_a_failure_after_an_answer_has_gone_stale_reads_again(
 async def test_a_receiver_that_fails_or_has_stopped_answers_with_an_error(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    clock = [1000.0]
+    monkeypatch.setattr("custom_components.adsb_live.coordinator.monotonic", lambda: clock[0])
     device = await set_up(hass, aioclient_mock)
-    monkeypatch.setattr("custom_components.adsb_live.coordinator.HEARD_CACHE_SECONDS", 0)
-    stopped = copy.deepcopy(local_aircraft())
-    stopped["now"] -= 600
-    for answer in ({"status": 500}, {"json": stopped}, {"json": {"aircraft": []}}):
+    monkeypatch.setattr("custom_components.adsb_live.coordinator.AIRCRAFT_SHARE_SECONDS", 0)
+    for answer in ({"status": 500}, {"json": {"aircraft": []}}):
         aioclient_mock.clear_requests()
         aioclient_mock.get(f"{RECEIVER_URL}/data/aircraft.json", **answer)
         with pytest.raises(HomeAssistantError) as raised:
             await receiver_aircraft(hass, device)
         assert raised.value.translation_key == "receiver_aircraft_failed"
+
+    # The file readsb left behind when it stopped: its time no longer changes.
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(f"{RECEIVER_URL}/data/aircraft.json", json=local_aircraft())
+    await receiver_aircraft(hass, device)
+    clock[0] += 121
+    with pytest.raises(HomeAssistantError) as raised:
+        await receiver_aircraft(hass, device)
+    assert raised.value.translation_key == "receiver_aircraft_failed"

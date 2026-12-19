@@ -893,12 +893,15 @@ export class AdsbReceiverCard extends LitElement {
         }
         const card = pane.parentElement!.getBoundingClientRect();
         const box = row.getBoundingClientRect();
-        this.row = {
-            index: [...pane.children].indexOf(row),
-            x: event.clientX - card.left,
-            top: box.top - card.top,
-            bottom: box.bottom - card.top,
-        };
+        const index = [...pane.children].indexOf(row);
+        const at = { x: event.clientX - card.left, top: box.top - card.top, bottom: box.bottom - card.top };
+        if (this.row?.index === index) {
+            // Along the same row only the popup moves, which needs no redraw.
+            Object.assign(this.row, at);
+            this.placeRowTip();
+        } else {
+            this.row = { index, ...at };
+        }
         if (touch) {
             window.addEventListener("pointerdown", this.touchElsewhere, true);
         }

@@ -26,9 +26,34 @@ export function receiverDevices(hass: HomeAssistant): string[] {
     return [...new Set(devices)];
 }
 
-/** The receiver's sensors by what they are. A sensor the receiver doesn't have, such as one from a newer version, is left out. */
-export function receiverSensors(hass: HomeAssistant, device: string): Partial<Record<SensorKey, string>> {
-    const found: Partial<Record<SensorKey, string>> = {};
+type ReceiverSensors = Partial<Record<SensorKey, string>>;
+
+const sensorsByRegistry = new WeakMap<object, Map<string, ReceiverSensors>>();
+
+/**
+ * The receiver's sensors by what they are. A sensor the receiver doesn't have, such as one from a newer version, is left
+ * out. They are looked up again only when the entity registry changes, not at every state change.
+ */
+export function receiverSensors(hass: HomeAssistant, device: string): ReceiverSensors {
+    const registry = hass.entities;
+    if (!registry) {
+        return {};
+    }
+    let byDevice = sensorsByRegistry.get(registry);
+    if (!byDevice) {
+        byDevice = new Map();
+        sensorsByRegistry.set(registry, byDevice);
+    }
+    let found = byDevice.get(device);
+    if (!found) {
+        found = findSensors(hass, device);
+        byDevice.set(device, found);
+    }
+    return found;
+}
+
+function findSensors(hass: HomeAssistant, device: string): ReceiverSensors {
+    const found: ReceiverSensors = {};
     for (const entry of Object.values(hass.entities ?? {})) {
         const key = entry?.translation_key as SensorKey | undefined;
         if (entry && entry.device_id === device && entry.platform === PLATFORM && key && SENSORS.includes(key)) {

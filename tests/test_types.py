@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import itertools
 import logging
 from typing import Any
 
 import aiohttp
 import pytest
 from homeassistant.core import HomeAssistant
-from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker
+from pytest_homeassistant.test_util.aiohttp import AiohttpClientMocker, AiohttpClientMockResponse
 
 from custom_components.adsb_live.coordinator import FeedCoordinator
 
@@ -28,7 +29,14 @@ async def set_up(
     aioclient_mock.get(f"{RECEIVER_URL}/", **index)
     aioclient_mock.get(f"{RECEIVER_URL}/db-3.14.1722/icao_aircraft_types2.js", json=TABLE)
     aioclient_mock.get(f"{RECEIVER_URL}/data/receiver.json", json=RECEIVER)
-    aioclient_mock.get(f"{RECEIVER_URL}/data/aircraft.json", json=aircraft_with(**{"46a1b2": {"category": category}}))
+    aircraft = aircraft_with(**{"46a1b2": {"category": category}})
+    reads = itertools.count()
+
+    async def written_anew(method: str, url: Any, data: Any) -> AiohttpClientMockResponse:
+        # As readsb writes it every second, its time moves on between reads.
+        return AiohttpClientMockResponse(method, url, json={**aircraft, "now": aircraft["now"] + next(reads)})
+
+    aioclient_mock.get(f"{RECEIVER_URL}/data/aircraft.json", side_effect=written_anew)
     aioclient_mock.get(f"{RECEIVER_URL}/data/stats.json", json=stats())
     entry = receiver_entry(hass, url=url)
     assert await hass.config_entries.async_setup(entry.entry_id)

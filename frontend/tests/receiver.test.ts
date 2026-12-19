@@ -34,6 +34,14 @@ describe("the receiver", () => {
         expect(receiverSensors(hass(), RECEIVER)).toEqual(SENSOR_IDS);
     });
 
+    it("has its sensors looked up again when the registry changes, as one may have been added", () => {
+        const state = hass();
+        const without = { ...state, entities: { ...state.entities } };
+        delete without.entities[SENSOR_IDS.aircraft_tracked];
+        expect(receiverSensors(without, RECEIVER)).not.toHaveProperty("aircraft_tracked");
+        expect(receiverSensors(state, RECEIVER)).toEqual(SENSOR_IDS);
+    });
+
     it("of an older integration has no aircraft tracked, and the rest are still found", () => {
         const state = hass();
         delete state.entities![SENSOR_IDS.aircraft_tracked];

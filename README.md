@@ -90,10 +90,10 @@ An aircraft is in a feed while its position is less than a minute old. What tran
 out: surface vehicles and obstacles, fixed or tethered such as a balloon, and C0 without a subcategory.
 
 When readsb stops, its web server goes on serving the last aircraft and statistics it wrote. A feed becomes
-unavailable when the aircraft were last written more than 2 minutes ago, and the health sensors when the statistics
-were more than 3 minutes ago. A stopped receiver's last aircraft go at the feed's first update more than two minutes
-after it stopped, at most about two and a quarter minutes at the default interval. The margins allow for the
-receiver's clock to differ a little from Home Assistant's.
+unavailable when the time readsb writes into the aircraft hasn't changed for more than 2 minutes, and the health
+sensors when the statistics' time hasn't changed for more than 3 minutes. A stopped receiver's last aircraft go at the
+feed's first update after that, at most about two and a half minutes after it stopped at the default interval. The
+time is only compared with its earlier values, so the receiver's clock needn't agree with Home Assistant's.
 
 ### Feeder
 
@@ -206,7 +206,8 @@ Every feeder has a connection sensor and one more, named after the feeder.
 | MLAT              | FlightAware       | Synchronised, Not synchronised (while starting, or out of sync with the receivers near it), or Off (MLAT turned off in piaware, or its client not running) |
 
 A feeder that can't be read is unavailable. piaware's web server goes on serving the last status piaware wrote after
-piaware stops, so FlightAware's sensors become unavailable once the status was last written more than 2 minutes ago.
+piaware stops, so FlightAware's sensors become unavailable once the time in the status hasn't changed for more than 2
+minutes.
 
 ## Events
 
