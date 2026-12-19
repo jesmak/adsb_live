@@ -2633,6 +2633,7 @@ var styles = [
         button.feeder:focus-visible::after,
         button.feeder-main:focus-visible::after {
             outline: 2px solid var(--primary-color);
+            outline-offset: -2px;
         }
 
         .pane > .look-message {
@@ -2687,10 +2688,9 @@ var styles = [
             .card {
                 --pad: 12px;
             }
-            /* The narrower padding leaves 4 px before the bar, so a row's lit area and focus ring reach 2 px less. */
-            button.feeder::after,
-            button.feeder-main::after {
-                inset: 2px -2px;
+            /* The scrollbar is 1 px out of the padding's middle, so it stays off a row's lit area. */
+            .pane {
+                --look-before-bar: 5px;
             }
         }
         /* Under 370 px the range's tile has no room for its minutes, which its tooltip keeps. */
