@@ -20,7 +20,7 @@ import type { HomeAssistant } from "./hass";
 import { fetchStatistics } from "./history";
 import type { StatisticRow } from "./history";
 import { browserLanguage, translate } from "./localize/localize";
-import { idsInfo, lineRest, markBar, measureLine, nothingToShow, placeDialog, problem } from "./look";
+import { closeBeside, idsInfo, lineRest, markBar, measureLine, nothingToShow, placeDialog, problem } from "./look";
 import type { LineFit, LinePart } from "./look";
 import {
     curvePoints,
@@ -449,7 +449,8 @@ export class AdsbReceiverCard extends LitElement {
                     class="look-dialog"
                     aria-label=${receiverName(hass, config)}
                     @close=${this.wholeClosed}
-                    @click=${this.wholeClicked}
+                    @pointerdown=${closeBeside}
+                    @click=${closeBeside}
                 ></dialog>`;
         }
         const gap = gapOf(config, height);
@@ -1077,16 +1078,6 @@ export class AdsbReceiverCard extends LitElement {
         this.renderRoot.querySelector(".look-dialog")?.replaceChildren();
         this.inner = undefined;
         this.renderRoot.querySelector<HTMLElement>(".look-line")?.focus();
-    };
-
-    /** A tap on the backdrop, outside the dialog's box, closes it. */
-    private readonly wholeClicked = (event: MouseEvent): void => {
-        const dialog = event.currentTarget as HTMLDialogElement;
-        const box = dialog.getBoundingClientRect();
-        const outside = event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom;
-        if (event.target === dialog && outside) {
-            dialog.close();
-        }
     };
 
     // ---- Texts ----

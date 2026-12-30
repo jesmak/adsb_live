@@ -635,9 +635,11 @@ describe("adsb-receiver-card", () => {
         it("closes with a click outside it, but not inside", async () => {
             const { dialog } = await opened();
             dialog.getBoundingClientRect = () => ({ left: 10, top: 10, right: 100, bottom: 100 }) as DOMRect;
-            dialog.dispatchEvent(new MouseEvent("click", { clientX: 50, clientY: 50 }));
+            const click = (clientX: number) =>
+                ["pointerdown", "click"].forEach((type) => dialog.dispatchEvent(new MouseEvent(type, { clientX, clientY: 50 })));
+            click(50);
             expect(dialog.open).toBe(true);
-            dialog.dispatchEvent(new MouseEvent("click", { clientX: 5, clientY: 50 }));
+            click(5);
             expect(dialog.open).toBe(false);
         });
 
